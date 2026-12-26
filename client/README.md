@@ -1,6 +1,6 @@
 # ShatRanj web client
 
-See the [project guide](../README.md) for local setup, browser tests and API configuration.
+See [local setup](../README.md#try-it-locally) and the [development guide](../docs/development.md) for browser tests and API configuration.
 
 Run `npm run dev` in this directory with the API running on port 4000. Use `VITE_SERVER_URL` for a different API origin. Vite exposes that value to the browser. Keep private keys in the server environment.
 

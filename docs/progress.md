@@ -1,6 +1,6 @@
 # Reading your progress
 
-After an online match, choose **Training → Analyze my games → View progress**. Guests can try [a fictional example](http://localhost:5173/progress) that uses the same calculations. Signed-in reports use the session owner's training records. A player cannot choose a different username or read another person's results through this endpoint.
+After an online match, choose **Training → Analyze my games → View progress**. Guests can try [a fictional example](https://play-shatranj.onrender.com/progress) that uses the same calculations. Signed-in reports use the session owner's training records. A player cannot choose a different username or read another person's results through this endpoint.
 
 ## Did I spot the move in a real game?
 

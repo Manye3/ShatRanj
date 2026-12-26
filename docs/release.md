@@ -16,7 +16,7 @@ See the [project overview](../README.md) for the current release and setup guide
 
 ## What to try
 
-- Solve a [guest lesson](http://localhost:5173/training) with the keyboard or board. Replay both the missed opportunity and the alternative.
+- Solve a [guest lesson](https://play-shatranj.onrender.com/training) with the keyboard or board. Replay both the missed opportunity and the alternative.
 - Use the [two-player example](training.md) to generate a puzzle from a real match. Reload after a hint, solve the puzzle and inspect the next review. Follow the replay link to the original move.
 - Play against a browser bot, import a PGN, invite a friend or try the video controls. Coaching works with local facts when a language model is unavailable.
 
@@ -35,7 +35,7 @@ No existing results are rewritten. Startup creates the training indexes. A new u
 
 ## Verification
 
-Run these commands from a fresh installation with the [test prerequisites](../README.md#verification).
+Run these commands from a fresh installation with the [test prerequisites](development.md#verification).
 
 ```sh
 npm run verify
