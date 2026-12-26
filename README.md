@@ -1,14 +1,18 @@
 # ShatRanj
 
+**React · TypeScript · Node.js · Express · Socket.IO · MongoDB · WebRTC · Stockfish**
+
 Play a timed game against a friend or practice against 16 bots. ShatRanj turns missed chances in completed online games into private puzzles, schedules a second attempt and tracks whether you spot similar opportunities in later matches.
 
-[Play through an example](docs/walkthrough.md) · [Minimax engine](shared/engine.mts) · [Match lifecycle](server/game/rooms.js) · [Training pipeline](docs/training.md) · [Browser tests](tests/game.spec.cjs)
+[Play ShatRanj](https://shatranj-i1dg.onrender.com/) · [One-minute walkthrough](docs/walkthrough.md) · [Minimax engine](shared/engine.mts) · [Match lifecycle](server/game/rooms.js) · [Training pipeline](docs/training.md) · [Browser tests](tests/game.spec.cjs)
 
 ![Training board comparing a missed mate with the move played](docs/training.png)
 
-**Try it in a minute.** After [local setup](#try-it-locally), open [Training](http://localhost:5173/training) without an account. Find the mate, compare the two lines, then explore [Game review](http://localhost:5173/review). Open [sample progress](http://localhost:5173/progress) to compare fictional games by tactic. For a personal lesson, follow the [two-player walkthrough](docs/training.md).
+**Try it without an account.** Solve the [training puzzle](https://shatranj-i1dg.onrender.com/training), compare the two lines, then open [game review](https://shatranj-i1dg.onrender.com/review). [Sample progress](https://shatranj-i1dg.onrender.com/progress) uses fictional games. For a private lesson from your own online match, follow the [two-player walkthrough](docs/training.md).
 
-[One-minute walkthrough](docs/walkthrough.md) · [How a game works](#how-a-game-works) · [Verification](#verification) · [Deploy and recover](docs/operations.md) · [Release notes](docs/release.md)
+The free Render service sleeps after 15 minutes of inactivity. The first request can take around a minute to wake it up.
+
+[Local setup](#try-it-locally) · [How a game works](#how-a-game-works) · [Verification](#verification) · [Deploy and recover](docs/operations.md) · [Release notes](docs/release.md)
 
 ## Engineering highlights
 
@@ -20,6 +24,10 @@ Play a timed game against a friend or practice against 16 bots. ShatRanj turns m
 | Personal practice | Stockfish checks missed opportunities after the game. The dashboard separates delayed recall from choices in future games. |
 | Coaching | Local board facts work without an API key. Optional retrieval-augmented generation and LangGraph tools add commentary to the selected move. |
 | Verification | Playwright covers Chromium, Firefox and WebKit. The [load test](server/test/benchmark.js) checks board agreement between 50 local clients while the engine and training worker run. |
+
+### How strong are the bots?
+
+The [16 opponents](https://shatranj-i1dg.onrender.com/play-ai) have individual commentary and share four search levels. The [worker](client/src/ai/engine.worker.ts) receives only the position and search depth. Beginner looks one half-move ahead and picks a random legal move 30% of the time. Club, Advanced and Expert look ahead two, three and four half-moves respectively. Bots at the same deterministic level choose the same move from the same position. The numbers on the cards are illustrative. They have no measured relationship to human Elo. Only online matches between accounts affect player ratings.
 
 ## Try it locally
 
@@ -88,7 +96,7 @@ A terminal position enters `settling`. A transaction writes both players, the ga
 
 Set `GEMINI_API_KEY` on the server for the Gemini compatibility endpoint. To use another compatible service, set `AI_BASE_URL` including its API prefix, `AI_MODEL`, and `AI_API_KEY` for remote services. `AI_EMBEDDING_MODEL` enables vector retrieval on a custom endpoint. HTTP is restricted to loopback. Keep credentials out of client variables.
 
-The coach evaluates the selected move before requesting text. Without a question it matches known opening prefixes locally. An optional question of up to 240 characters uses hybrid lexical and vector retrieval when available. A separate embedding server can be configured with `AI_EMBEDDING_BASE_URL`, `AI_EMBEDDING_MODEL` and its own `AI_EMBEDDING_API_KEY`. The chat credential is never copied to that endpoint. The LangGraph path allows a model to request a static evaluation and relevant notes, with at most two chat completions. A provider outage returns a labelled local evaluation. Scores estimate material and placement. Numbered moves other than the chosen ply are filtered out of commentary. Check any strategic advice against the position. The four search depths and illustrative bot ratings have no official Elo calibration.
+The coach evaluates the selected move before requesting text. Without a question it matches known opening prefixes locally. An optional question of up to 240 characters uses hybrid lexical and vector retrieval when available. A separate embedding server can be configured with `AI_EMBEDDING_BASE_URL`, `AI_EMBEDDING_MODEL` and its own `AI_EMBEDDING_API_KEY`. The chat credential is never copied to that endpoint. The LangGraph path allows a model to request a static evaluation and relevant notes, with at most two chat completions. A provider outage returns a labelled local evaluation. Scores estimate material and placement. Numbered moves other than the chosen ply are filtered out of commentary. Check any strategic advice against the position.
 
 Enabling an external provider can send bot chat, board context, selected move evidence and strategy text to that service. Online player-to-player chat and video are separate. Sessions expire after seven days, and completed game records remain in history. The server keeps no archive of player chat or media. The default upstream request cap is 200 per UTC day per process, including embeddings. A restart resets it. Set a provider-side spending cap for public deployments.
 

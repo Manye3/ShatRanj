@@ -2,7 +2,7 @@
 
 ## A one-minute tour
 
-After [starting the app](../README.md#try-it-locally), open the home page. These steps work without a database or an AI key.
+Open [ShatRanj](https://shatranj-i1dg.onrender.com/) or [start it locally](../README.md#try-it-locally). You can follow this tour as a guest. Allow an extra minute if the free demo is waking up.
 
 | Time | What to do | What to look for |
 | --- | --- | --- |
