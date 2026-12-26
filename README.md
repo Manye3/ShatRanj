@@ -4,13 +4,13 @@
 
 Play a timed game against a friend or practice against 16 bots. ShatRanj turns missed chances in completed online games into private puzzles, schedules a second attempt and tracks whether you spot similar opportunities in later matches.
 
-[Play ShatRanj](https://shatranj-i1dg.onrender.com/) · [One-minute walkthrough](docs/walkthrough.md) · [Minimax engine](shared/engine.mts) · [Match lifecycle](server/game/rooms.js) · [Training pipeline](docs/training.md) · [Browser tests](tests/game.spec.cjs)
+[Play ShatRanj](https://play-shatranj.onrender.com/) · [One-minute walkthrough](docs/walkthrough.md) · [Minimax engine](shared/engine.mts) · [Match lifecycle](server/game/rooms.js) · [Training pipeline](docs/training.md) · [Browser tests](tests/game.spec.cjs)
 
 ![Training board comparing a missed mate with the move played](docs/training.png)
 
-**Try it without an account.** Solve the [training puzzle](https://shatranj-i1dg.onrender.com/training), compare the two lines, then open [game review](https://shatranj-i1dg.onrender.com/review). [Sample progress](https://shatranj-i1dg.onrender.com/progress) uses fictional games. For a private lesson from your own online match, follow the [two-player walkthrough](docs/training.md).
+**Try it without an account.** Solve the [training puzzle](https://play-shatranj.onrender.com/training), compare the two lines, then open [game review](https://play-shatranj.onrender.com/review). [Sample progress](https://play-shatranj.onrender.com/progress) uses fictional games. For a private lesson from your own online match, follow the [two-player walkthrough](docs/training.md).
 
-The free Render service sleeps after 15 minutes of inactivity. The first request can take around a minute to wake it up.
+Practice, puzzles and PGN review run in your browser. The match server starts in the background. Sign-in and multiplayer can take a little longer after 15 minutes of inactivity.
 
 [Local setup](#try-it-locally) · [How a game works](#how-a-game-works) · [Verification](#verification) · [Deploy and recover](docs/operations.md) · [Release notes](docs/release.md)
 
@@ -27,7 +27,7 @@ The free Render service sleeps after 15 minutes of inactivity. The first request
 
 ### How strong are the bots?
 
-The [16 opponents](https://shatranj-i1dg.onrender.com/play-ai) have individual commentary and share four search levels. The [worker](client/src/ai/engine.worker.ts) receives only the position and search depth. Beginner looks one half-move ahead and picks a random legal move 30% of the time. Club, Advanced and Expert look ahead two, three and four half-moves respectively. Bots at the same deterministic level choose the same move from the same position. The numbers on the cards are illustrative. They have no measured relationship to human Elo. Only online matches between accounts affect player ratings.
+The [16 opponents](https://play-shatranj.onrender.com/play-ai) have individual commentary and share four search levels. The [worker](client/src/ai/engine.worker.ts) receives only the position and search depth. Beginner looks one half-move ahead and picks a random legal move 30% of the time. Club, Advanced and Expert look ahead two, three and four half-moves respectively. Bots at the same deterministic level choose the same move from the same position. The numbers on the cards are illustrative. They have no measured relationship to human Elo. Only online matches between accounts affect player ratings.
 
 ## Try it locally
 

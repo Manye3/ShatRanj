@@ -16,6 +16,16 @@ Run one Node.js web service on the repository root. Set Node 24, `NODE_ENV=produ
 
 Build with `npm ci --include=dev --prefix server && npm ci --include=dev --prefix client && npm run build && npm run package:release`. Start with `node server/server.js` and configure `/api/ready` as the health check. Keep Atlas access limited to the service's current outbound ranges and give its database user read/write privileges only on the application database. Check the running fingerprint against the build log. Free instances can sleep after inactivity. Drain active games and disable new matches before a manual rollout because rolling replacement can temporarily overlap room owners.
 
+### Static guest site
+
+Share [play-shatranj.onrender.com](https://play-shatranj.onrender.com/). This Render Static Site serves a separate build of the same React app. Guest games, explanations, sample analytics and PGN imports run locally. Sign-in, private training, multiplayer, public profiles and saved game links open on the web service. Its session cookie and WebSocket stay first-party. Visitors who already have a session there can choose **Play Online** to resume.
+
+1. Use the repository root, Node 24 and `npm ci --include=dev --prefix client && npm run build:static --prefix client`. Publish `client/out`. The static build needs no secrets. Keep the web service's `client/dist` separate.
+2. Rewrite only `/online-ready` to the web service's public `/api/ready` URL. Set `Cache-Control: no-store` for that path. No authentication, user data, API writes or WebSockets go through this rewrite. Allow the CDN to cache versioned assets.
+3. Rewrite `/play-ai`, `/training`, `/review`, `/progress`, `/login`, `/lobby`, `/game/:id`, `/profile/:user` and `/review/:id` to `/index.html`. Missing chunks must return 404. Apply the same frame, script and worker restrictions as the web service. Only same-origin connections are needed on the static site.
+4. Run `npx playwright test --config=tests/static.config.cjs --browser=all` after building. Set `STATIC_SITE_URL` to test the deployed CDN. The tests simulate a sleeping backend and verify that leaving the connection screen cancels navigation. Run `node tests/availability.cjs` separately to check a real handoff.
+5. Deploy the web service and static site manually when their respective builds change. If the web origin changes, update the readiness rewrite, `client/src/lib/online.ts`, browser tests and availability check together. Keep the previous build available for rollback.
+
 ### Prepare a release directory
 
 In the source checkout, build and test with a clean environment. Leave `VITE_SERVER_URL` unset. Run `npm run package:release` to create `dist/releases/<revision>/` from the compiled site, server and shared runtime files. Only declared runtime paths are packaged. Keep the printed revision outside the package. It identifies content and is not a digital signature. Verify archive checksums through a trusted channel.

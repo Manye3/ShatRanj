@@ -2,7 +2,7 @@
 
 ## A one-minute tour
 
-Open [ShatRanj](https://shatranj-i1dg.onrender.com/) or [start it locally](../README.md#try-it-locally). You can follow this tour as a guest. Allow an extra minute if the free demo is waking up.
+Open [ShatRanj](https://play-shatranj.onrender.com/) or [start it locally](../README.md#try-it-locally). You can follow this tour as a guest. Guest play works while the online server starts.
 
 | Time | What to do | What to look for |
 | --- | --- | --- |
