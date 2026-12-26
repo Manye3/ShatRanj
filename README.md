@@ -1,36 +1,71 @@
 # ShatRanj
 
-[Play chess](https://play-shatranj.onrender.com/) · [Try a puzzle](https://play-shatranj.onrender.com/training) · [Review a PGN](https://play-shatranj.onrender.com/review)
+[Play chess](https://play-shatranj.onrender.com/) · [Try a puzzle](https://play-shatranj.onrender.com/training) · [Review a PGN](https://play-shatranj.onrender.com/review) · [One-minute tour](docs/walkthrough.md)
 
-ShatRanj turns missed tactics from your online games into private puzzles. Solve one, compare your move with the line you played, then come back a few days later to see what you remember.
+ShatRanj is a multiplayer chess app that turns missed tactics into private puzzles. Compare your move with Stockfish’s line, then revisit the position a few days later.
 
-White won the [sample game](docs/training.md#reproduce-a-personal-lesson) but missed mate on move four. [Can you find it?](https://play-shatranj.onrender.com/training) You can play as a guest.
+In the [sample game](docs/training.md#reproduce-a-personal-lesson), White played `4. a3` and missed mate in one. **[Can you find it?](https://play-shatranj.onrender.com/training)**
 
-![Training board comparing White’s move with the missed checkmate](docs/training.png)
+[![Guest puzzle with White to move on turn four.](docs/training.png)](https://play-shatranj.onrender.com/training)
 
-## How it works
+## Playing and learning
 
-- **Bot play.** A [TypeScript minimax engine](shared/engine.mts) runs in a Web Worker. It uses alpha-beta pruning and piece-square tables. At depth four, a transposition table lets different move orders share a search result. The [16 opponents](https://play-shatranj.onrender.com/play-ai) share four difficulty levels. Their displayed ratings are illustrative.
-- **Online play.** The [Node.js server](server/game/rooms.js) owns the clocks and validates moves. It saves the position in MongoDB before acknowledging a move over Socket.IO. Reconnecting players get the saved position and move history. Both players can opt into a WebRTC call.
-- **Training.** Stockfish checks finished games for missed chances. The [progress report](docs/progress.md) tracks two questions separately. Can you solve the puzzle again? Do you spot the same tactic in a new game?
+- **Play a friend.** Share a room link for a rated game, chat between moves or start a WebRTC video call with both players’ consent. Clocks run during disconnects. Rejoining restores the board and move history.
+- **Practice against a bot.** Choose from [16 bots](https://play-shatranj.onrender.com/play-ai) at four difficulty levels. Ratings are illustrative. The [TypeScript engine](shared/engine.mts) uses minimax, alpha-beta pruning and piece-square tables. At depth four, a transposition table reuses results across move orders.
+- **Review a game.** Replay a PGN with the arrow keys or play the last move of [Légal’s mate](https://play-shatranj.onrender.com/review) yourself.
+- **Train from your games.** After a rated game, choose **Training → Analyze my games**. Stockfish scans for missed tactics. Solve a new puzzle unaided on your first try and it returns in three days. The [progress report](docs/progress.md) tracks seven-day recall and how often you spot similar tactics in later games.
 
-The React app loads from a CDN, so guest practice works while the server wakes up. Sign-in and multiplayer can take a minute or more after an idle period.
+Guest play runs in your browser. Sign-in and multiplayer can take a minute or more while the free server wakes up.
+
+## Tech stack
+
+| Area | Tools |
+| --- | --- |
+| Web | React, TypeScript, Vite, Tailwind CSS, Web Workers |
+| Multiplayer | Node.js, Express, Socket.IO, WebRTC, chess.js |
+| Data and analysis | MongoDB, Mongoose, Stockfish 18 Lite, LangGraph |
+| Testing and hosting | Node.js test runner, Playwright, GitHub Actions, Render |
+
+## Architecture
+
+```mermaid
+flowchart TB
+    accTitle: ShatRanj architecture
+    accDescr: Browser workers handle guest play. The server coordinates games, storage, analysis and coaching.
+    UI["React client"] <--> Local["Web Workers<br/>Search and PGN parsing"]
+    UI <-->|HTTPS and Socket.IO| Server["Node.js and Express<br/>Rooms and clocks"]
+    Server <--> DB[("MongoDB")]
+    Server <--> Engine["Stockfish<br/>Postgame analysis"]
+    Server -.-> Coach["AI coach<br/>(optional)"]
+```
+
+The [server](server/game/rooms.js) checks each move in order, verifies whose turn it is and saves the position before acknowledging it. [Batching writes](server/game/checkpoints.js) lets independent games share a database round trip. On a MongoDB replica set, the game result and both players’ ratings commit together.
+
+The API and Socket.IO share a [revocable session](server/middleware/auth.js) via an `HttpOnly` cookie marked `Secure` in production. Signing out disconnects that session’s sockets.
+
+### AI coaching
+
+The coach recognizes `1. e4 c5` as the Sicilian Defense by matching moves in order. Ask “Why play c5 in the Sicilian Defense?” and the [retriever](server/utils/vectorDb.js) searches 60 chess notes using keywords and optional embeddings.
+
+The optional [LangGraph workflow](server/utils/agentTools.js) gives the model two tools for retrieval-augmented generation (RAG). It can compare board evaluations and look up relevant notes. Without a provider, the coach explains moves from the board.
+
+## Benchmarks and tests
+
+| Local benchmark | Result |
+| --- | --- |
+| [Move delivery](docs/development.md#multiplayer-latency) | **69.4 ms p95** from sender to opponent across 3,600 moves with 100 concurrent clients. |
+| [Minimax search](docs/development.md#search-benchmark) | **5% fewer node visits** across 12 positions. All moves and scores matched the uncached search. |
+| [Offline retrieval](docs/development.md#evaluate-coaching) | The expected note ranked first in **31/36 cases**, up from 25/36 with keywords alone. |
+
+[GitHub Actions](.github/workflows/ci.yml) runs lint, type checks, server tests and Playwright flows in Chromium, Firefox and WebKit. It also exercises guest play with the server offline and rehearses [backup and recovery](docs/operations.md).
 
 ## Try it locally
 
-Use Node.js 24 and npm. From the repository root, run `npm ci` and `npm run setup`. Start the API and client in separate terminals.
+With Node.js 24, run `npm ci` and `npm run setup` from the project root. Start each service in a separate terminal.
 
 ```sh
 npm run dev --prefix server
 npm run dev --prefix client
 ```
 
-Open [localhost:5173](http://localhost:5173). Guest practice needs no database or AI key. For rated games, follow the [MongoDB setup](docs/development.md#play-a-rated-game).
-
-## Verification
-
-Run `npm run benchmark:search` to compare cached and uncached moves, scores and timings on 12 positions. The table saved 3,948 of 78,828 node visits (5.0%) without changing a move or score.
-
-In a [local load test](docs/development.md#multiplayer-latency), 100 connected clients exchanged 3,600 moves across three runs. The 95th percentile for delivery to the opponent was 69.4 ms. See the [test prerequisites](docs/development.md#verification) before running `npm run verify`.
-
-[One-minute tour](docs/walkthrough.md) · [Development guide](docs/development.md) · [Deployment and recovery](docs/operations.md) · [Release notes](docs/release.md)
+Open [localhost:5173](http://localhost:5173). Guest practice needs no database or AI key. See the [development guide](docs/development.md) for rated games, optional coaching and the prerequisites for `npm run verify`.
