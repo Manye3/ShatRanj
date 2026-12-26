@@ -1,30 +1,7 @@
-# ShatRanj Frontend ♛
+# ShatRanj web client
 
-The frontend application for ShatRanj, built using React, Vite, and TypeScript.
+See the [project guide](../README.md) for local setup, browser tests and API configuration.
 
-## Getting Started
+Run `npm run dev` in this directory with the API running on port 4000. Use `VITE_SERVER_URL` for a different API origin. Vite exposes that value to the browser. Keep private keys in the server environment.
 
-First, install the dependencies:
-
-```bash
-npm install
-```
-
-Then, start the local development server:
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173) in your browser to see the result.
-
-## Production Build
-
-To compile and bundle the application for production:
-
-```bash
-npm run build
-```
-
-The output files will be built into the `dist/` directory, which can be served using any static host.
-
+`npm run typecheck` runs TypeScript checks. `npm run build` writes the production app to `dist/`. Deploy the worker assets with the app and configure the host to serve `index.html` for client-side routes.

@@ -1,7 +1,7 @@
 /**
  * chessKnowledge.js — Chess Strategy Knowledge Base for RAG
  *
- * 55 entries covering openings, tactical motifs, endgame concepts,
+ * 60 entries covering openings, tactical motifs, endgame concepts,
  * strategic themes, and common mistakes. Each entry is embedded into
  * the vector store for retrieval-augmented generation (RAG).
  */

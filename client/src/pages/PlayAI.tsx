@@ -3,7 +3,8 @@ import { Chess, Move } from 'chess.js'
 import ChessBoard from '@/components/game/ChessBoard'
 import MoveHistory from '@/components/game/MoveHistory'
 import GameChat from '@/components/game/GameChat'
-import { computeBestMove } from '@/ai/minimax'
+import { formatAnalysis } from '@/lib/analysis'
+import { toast } from 'sonner'
 import { ChatMessage } from '@/types'
 import * as api from '@/lib/api'
 import { RotateCcw, Loader2, ChevronLeft, MessageSquare, List, Brain, Sparkles } from 'lucide-react'
@@ -34,7 +35,18 @@ export default function PlayAI() {
   const [loadingPersonalities, setLoadingPersonalities] = useState(true)
   const [gameStarted, setGameStarted] = useState(false)
   const [moveList, setMoveList] = useState<Move[]>([])
-  const chatPendingRef = useRef(false)
+  const generation = useRef(0)
+  const analysisId = useRef(0)
+  const timer = useRef<number>()
+  const search = useRef<Worker | null>(null)
+  const cancel = useCallback(() => {
+    generation.current++
+    analysisId.current++
+    window.clearTimeout(timer.current)
+    search.current?.terminate()
+    search.current = null
+  }, [])
+  useEffect(() => cancel, [cancel])
 
   // Analysis state
   const [selectedMoveIdx, setSelectedMoveIdx] = useState<number | null>(null)
@@ -82,20 +94,21 @@ export default function PlayAI() {
     fen: string
     moveNumber: number
     capturedPiece?: string
+    text?: string
   }) => {
-    if (chatPendingRef.current) return
-    chatPendingRef.current = true
+    const game = generation.current
     try {
       const result = await api.getPersonalityChat(bot.id, context)
-      if (result.message) {
-        setChatMessages(prev => [...prev, {
-          username: bot.name,
+      if (game === generation.current && result.message) {
+        setChatMessages(prev => [...prev.slice(-99), {
+          username: bot.name + (result.mode === 'local' ? ' · Local' : ''),
           text: result.message,
           timestamp: new Date().toISOString(),
         }])
       }
-    } catch { /* silently fail */ }
-    chatPendingRef.current = false
+    } catch {
+      if (context.text && game === generation.current) toast.error('Chat is unavailable')
+    }
   }, [])
 
   const checkGameEnd = useCallback((g: Chess, bot: Personality, pColor: string) => {
@@ -117,15 +130,24 @@ export default function PlayAI() {
   const aiMove = useCallback((g: Chess, bot: Personality, pColor: string) => {
     if (g.isGameOver()) return
     setThinking(true)
-    setTimeout(() => {
-      const depth = bot.depth || 2
-      const best = computeBestMove(g, depth)
+    const worker = new Worker(new URL('../ai/engine.worker.ts', import.meta.url), { type: 'module' })
+    search.current = worker
+    worker.onerror = () => {
+      if (search.current !== worker) return
+      worker.terminate()
+      setThinking(false)
+      toast.error('Bot search stopped. Start a new game to retry.')
+    }
+    worker.onmessage = ({ data: best }: MessageEvent<string | null>) => {
+      if (g !== chessRef.current || worker !== search.current) return
+      worker.terminate()
+      search.current = null
       if (best) {
         const result = g.move(best)
         if (result) {
           setLastMove({ from: result.from, to: result.to })
           setFen(g.fen())
-          setMoveList(g.history({ verbose: true }))
+          setMoveList(moves => [...moves, result])
           checkGameEnd(g, bot, pColor)
 
           // Bot commentary on its own move
@@ -143,7 +165,8 @@ export default function PlayAI() {
         }
       }
       setThinking(false)
-    }, 300)
+    }
+    worker.postMessage({ fen: g.fen(), depth: bot.depth })
   }, [checkGameEnd, requestBotChat])
 
   const handleMove = useCallback((from: string, to: string, promotion?: string) => {
@@ -151,11 +174,11 @@ export default function PlayAI() {
     const bot = selectedBotRef.current
     if (!bot) return
     try {
-      const result = g.move({ from, to, promotion: promotion as any })
+      const result = g.move({ from, to, promotion })
       if (result) {
         setLastMove({ from, to })
         setFen(g.fen())
-        setMoveList(g.history({ verbose: true }))
+        setMoveList(moves => [...moves, result])
         checkGameEnd(g, bot, playerColor)
 
         // Bot commentary on player's move
@@ -178,6 +201,8 @@ export default function PlayAI() {
   }, [aiMove, checkGameEnd, playerColor, requestBotChat])
 
   const startGame = (bot: Personality) => {
+    cancel()
+    setCoachLoading(false)
     setSelectedBot(bot)
     selectedBotRef.current = bot
     const g = new Chess()
@@ -197,11 +222,13 @@ export default function PlayAI() {
     requestBotChat(bot, { event: 'game_start', fen: g.fen(), moveNumber: 1 })
 
     if (playerColor === 'b') {
-      setTimeout(() => aiMove(g, bot, 'b'), 500)
+      timer.current = window.setTimeout(() => aiMove(g, bot, 'b'), 300)
     }
   }
 
   const reset = () => {
+    cancel()
+    setCoachLoading(false)
     const bot = selectedBotRef.current
     if (!bot) return
     const g = new Chess()
@@ -216,10 +243,12 @@ export default function PlayAI() {
     setCoachResult(null)
 
     requestBotChat(bot, { event: 'game_start', fen: g.fen(), moveNumber: 1 })
-    if (playerColor === 'b') setTimeout(() => aiMove(g, bot, 'b'), 500)
+    if (playerColor === 'b') timer.current = window.setTimeout(() => aiMove(g, bot, 'b'), 300)
   }
 
   const goBackToSelection = () => {
+    cancel()
+    setCoachLoading(false)
     setSelectedBot(null)
     selectedBotRef.current = null
     setGameStarted(false)
@@ -235,6 +264,9 @@ export default function PlayAI() {
   }
 
   const switchColor = () => {
+    cancel()
+    setThinking(false)
+    setCoachLoading(false)
     const newColor = playerColor === 'w' ? 'b' : 'w'
     setPlayerColor(newColor)
     const bot = selectedBotRef.current
@@ -248,35 +280,36 @@ export default function PlayAI() {
       setMoveList([])
       setSelectedMoveIdx(null)
       setCoachResult(null)
-      if (newColor === 'b') setTimeout(() => aiMove(g, bot, 'b'), 500)
+      if (newColor === 'b') timer.current = window.setTimeout(() => aiMove(g, bot, 'b'), 300)
     }
   }
 
   const handleChatSend = (text: string) => {
-    setChatMessages(prev => [...prev, {
+    setChatMessages(prev => [...prev.slice(-99), {
       username: 'You',
       text,
       timestamp: new Date().toISOString(),
     }])
     const bot = selectedBotRef.current
     if (bot) {
-      requestBotChat(bot, { event: 'player_chat', fen: chessRef.current.fen(), moveNumber: chessRef.current.moveNumber() })
+      requestBotChat(bot, { event: 'player_chat', text, fen: chessRef.current.fen(), moveNumber: chessRef.current.moveNumber() })
     }
   }
 
   // In-game analysis
   const handleAnalyze = async (moveIdx: number, useAgent = false) => {
+    const id = ++analysisId.current
     setSelectedMoveIdx(moveIdx)
     setCoachLoading(true)
     setCoachResult(null)
     try {
       const pgn = chessRef.current.pgn()
       const result = await api.explainMove(pgn, moveIdx, useAgent)
-      setCoachResult(result.analysis)
+      if (id === analysisId.current) setCoachResult(formatAnalysis(result))
     } catch {
-      setCoachResult('Unable to analyze right now. Please try again.')
+      if (id === analysisId.current) setCoachResult('Unable to analyze right now. Please try again.')
     }
-    setCoachLoading(false)
+    if (id === analysisId.current) setCoachLoading(false)
   }
 
   // ── Character Selection Screen ──
@@ -288,7 +321,8 @@ export default function PlayAI() {
             <h1 className="text-3xl font-bold mb-2">
               <span className="text-gold">♛</span> Choose Your Opponent
             </h1>
-            <p className="text-gray-500 text-sm">Each bot has a unique playstyle and personality</p>
+            <p className="text-gray-500 text-sm">16 personalities · Four search depths · Ratings are illustrative</p>
+            <p className="text-xs text-gray-300 mt-2">Online coaching may send move data and bot chat to an AI provider. Keep personal information out of chat.</p>
           </div>
 
           <div className="flex justify-center gap-3 mb-8">
@@ -307,7 +341,7 @@ export default function PlayAI() {
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {personalities.map(bot => {
-                const tier = bot.rating < 800 ? { label: 'Beginner', color: 'text-green-400 bg-green-400/10' }
+                const tier = bot.rating <= 800 ? { label: 'Beginner', color: 'text-green-400 bg-green-400/10' }
                   : bot.rating < 1400 ? { label: 'Easy', color: 'text-emerald-400 bg-emerald-400/10' }
                   : bot.rating < 2000 ? { label: 'Casual', color: 'text-blue-400 bg-blue-400/10' }
                   : bot.rating < 2500 ? { label: 'Intermediate', color: 'text-yellow-400 bg-yellow-400/10' }
@@ -326,7 +360,7 @@ export default function PlayAI() {
                     <span className="text-xs font-mono text-gold">{bot.rating}</span>
                     <span className="text-[10px] text-gray-600">Elo</span>
                   </div>
-                  <p className="text-[11px] text-gray-600 mt-2 leading-relaxed line-clamp-2">{bot.description}</p>
+                  <p className="text-xs text-gray-400 mt-2 leading-relaxed line-clamp-2">{bot.description}</p>
                 </button>
                 )
               })}

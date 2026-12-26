@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { getSocket } from '@/lib/socket'
-import { Copy, Check } from 'lucide-react'
+import { connect, getSocket, request } from '@/lib/socket'
 import { toast } from 'sonner'
 
 const TIME_CONTROLS = [
@@ -17,43 +16,30 @@ export default function Lobby() {
   const [timeControl, setTimeControl] = useState('3+2')
   const [roomCode, setRoomCode] = useState('')
   const [creating, setCreating] = useState(false)
-  const [createdRoom, setCreatedRoom] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
 
   useEffect(() => { if (!loading && !user) navigate('/login') }, [user, loading, navigate])
 
-  const handleCreate = () => {
-    if (!user) return
+  const handleCreate = async () => {
+    if (!user || creating) return
     setCreating(true)
-    const socket = getSocket()
-    if (!socket.connected) socket.connect()
-
-    socket.emit('createRoom', { username: user.username, timeControl })
-    socket.once('roomCreated', (data: { roomId: string }) => {
-      setCreating(false)
-      setCreatedRoom(data.roomId)
-    })
-    socket.once('error', (data: { message: string }) => {
-      setCreating(false)
-      toast.error(data.message)
-    })
-    setTimeout(() => setCreating(false), 10000)
+    try {
+      const socket = getSocket()
+      await connect(socket)
+      const result = await request(socket, 'createRoom', { timeControl })
+      if (result.resume) {
+        toast.info('Returning to your existing game.')
+        navigate('/game/' + result.resume)
+      } else if (result.ok && result.roomId) navigate('/game/' + result.roomId)
+      else toast.error(result.message || 'Could not create room')
+    } catch {
+      toast.error('Could not connect. Check your session and retry.')
+    } finally { setCreating(false) }
   }
 
   const handleJoin = () => {
-    if (!roomCode.trim()) return toast.error('Enter a room code')
-    let id = roomCode.trim()
-    const match = id.match(/\/game\/(.+)$/)
-    if (match) id = match[1]
-    navigate(`/game/${id}`)
-  }
-
-  const copyLink = () => {
-    if (createdRoom) {
-      navigator.clipboard.writeText(`${window.location.origin}/game/${createdRoom}`)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    }
+    const id = roomCode.trim().match(/(?:^|\/game\/)([a-f0-9]{8,16})\/?(?:[?#].*)?$/i)?.[1]
+    if (!id) return toast.error('Enter a valid room code or game link')
+    navigate('/game/' + id.toLowerCase())
   }
 
   if (loading || !user) return <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center"><div className="w-8 h-8 border-2 border-gold border-t-transparent rounded-full animate-spin" /></div>
@@ -78,36 +64,17 @@ export default function Lobby() {
             ))}
           </div>
 
-          {createdRoom ? (
-            <div className="space-y-3">
-              <div className="bg-dark-bg border border-gold/30 rounded-lg p-3 text-center">
-                <p className="text-xs text-gray-500 mb-1">Room Code</p>
-                <p className="text-gold font-mono text-lg">{createdRoom}</p>
-              </div>
-              <div className="flex gap-2">
-                <button onClick={copyLink}
-                  className="flex-1 flex items-center justify-center gap-2 py-2 border border-dark-border text-gray-400 hover:text-gold hover:border-gold/30 rounded-lg text-sm transition-all">
-                  {copied ? <><Check size={14} /> Copied!</> : <><Copy size={14} /> Copy Link</>}
-                </button>
-                <button onClick={() => navigate(`/game/${createdRoom}`)}
-                  className="flex-1 py-2 bg-gold hover:bg-gold-dark text-black font-semibold rounded-lg text-sm transition-all">
-                  Enter Room
-                </button>
-              </div>
-            </div>
-          ) : (
             <button onClick={handleCreate} disabled={creating}
               className="w-full py-2.5 bg-gold hover:bg-gold-dark text-black font-semibold rounded-lg transition-all disabled:opacity-50">
               {creating ? 'Creating...' : 'Create Room'}
             </button>
-          )}
         </div>
 
         {/* Join Room */}
         <div className="bg-dark-card border border-dark-border rounded-xl p-6 space-y-4">
           <h3 className="text-lg font-semibold flex items-center gap-2"><span className="text-gold">♚</span> Join Room</h3>
           <p className="text-sm text-gray-500">Enter a room code or paste an invite link</p>
-          <input value={roomCode} onChange={e => setRoomCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleJoin()}
+          <input aria-label="Room code or URL" value={roomCode} onChange={e => setRoomCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleJoin()}
             placeholder="Room code or URL"
             className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-600 focus:outline-none focus:border-gold/50" />
           <button onClick={handleJoin} disabled={!roomCode.trim()}

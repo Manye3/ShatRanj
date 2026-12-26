@@ -36,7 +36,7 @@ export default function Home() {
           {[
             { icon: <Zap size={20} />, title: 'Real-time', desc: 'Socket.IO multiplayer with server clocks' },
             { icon: <Cpu size={20} />, title: 'Custom AI', desc: 'Minimax engine with alpha-beta pruning' },
-            { icon: <Swords size={20} />, title: 'Elo Ratings', desc: 'FIDE-style competitive rating system' },
+            { icon: <Swords size={20} />, title: 'Elo Ratings', desc: 'Ratings updated after online matches' },
           ].map((f, i) => (
             <div key={i} className="bg-dark-card/50 border border-dark-border rounded-lg p-4 text-center hover:border-gold/20 transition-colors">
               <div className="text-gold mb-2 flex justify-center">{f.icon}</div>

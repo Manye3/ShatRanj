@@ -1,3 +1,4 @@
+import { toast } from 'sonner'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { LogOut, Menu, X, Cpu, Swords, User as UserIcon } from 'lucide-react'
@@ -8,7 +9,10 @@ export default function Navbar() {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
 
-  const handleLogout = async () => { await logout(); navigate('/') }
+  const handleLogout = async () => {
+    try { await logout(); navigate('/') }
+    catch { toast.error('Sign out failed. Please retry.') }
+  }
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 h-16 bg-dark-bg/95 backdrop-blur-sm border-b border-dark-border">
@@ -54,7 +58,7 @@ export default function Navbar() {
         </div>
 
         {/* Mobile toggle */}
-        <button className="md:hidden p-2 text-gray-400" onClick={() => setOpen(!open)}>
+        <button aria-label="Navigation menu" aria-expanded={open} className="md:hidden p-2 text-gray-400" onClick={() => setOpen(!open)}>
           {open ? <X size={20} /> : <Menu size={20} />}
         </button>
       </div>

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { GameOverData } from '@/types'
 import { Trophy, X, Handshake, RotateCcw, ArrowLeft } from 'lucide-react'
 
@@ -7,12 +8,18 @@ interface Props {
   onRematch: () => void
   onBackToLobby: () => void
   waitingForRematch: boolean
+  rematchOffered: boolean
 }
 
-export default function GameOverModal({ data, playerColor, onRematch, onBackToLobby, waitingForRematch }: Props) {
+export default function GameOverModal({ data, playerColor, onRematch, onBackToLobby, waitingForRematch, rematchOffered }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const el = dialog.current
+    el?.showModal()
+    return () => el?.close()
+  }, [])
   const isWhiteWin = data.result === 'white_win'
   const isBlackWin = data.result === 'black_win'
-  const isDraw = data.result === 'draw'
 
   const playerWon = (playerColor === 'w' && isWhiteWin) || (playerColor === 'b' && isBlackWin)
   const playerLost = (playerColor === 'w' && isBlackWin) || (playerColor === 'b' && isWhiteWin)
@@ -28,8 +35,8 @@ export default function GameOverModal({ data, playerColor, onRematch, onBackToLo
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="bg-dark-card border border-dark-border rounded-xl p-6 w-full max-w-sm mx-4 text-center space-y-4">
+    <dialog ref={dialog} onCancel={onBackToLobby} aria-labelledby="result-heading" className="m-auto bg-transparent text-white backdrop:bg-black/70 backdrop:backdrop-blur-sm animate-fade-in">
+      <div className="bg-dark-card border border-dark-border rounded-xl p-6 w-[min(24rem,90vw)] text-center space-y-4">
         {/* Icon */}
         <div className={`inline-flex p-3 rounded-full ${playerWon ? 'bg-green-500/10' : playerLost ? 'bg-red-500/10' : 'bg-yellow-500/10'}`}>
           {playerWon ? <Trophy className="text-green-400" size={32} /> :
@@ -38,7 +45,7 @@ export default function GameOverModal({ data, playerColor, onRematch, onBackToLo
         </div>
 
         {/* Result */}
-        <h2 className={`text-2xl font-bold ${playerWon ? 'text-green-400' : playerLost ? 'text-red-400' : 'text-yellow-400'}`}>
+        <h2 id="result-heading" className={`text-2xl font-bold ${playerWon ? 'text-green-400' : playerLost ? 'text-red-400' : 'text-yellow-400'}`}>
           {playerWon ? 'You Won!' : playerLost ? 'You Lost' : 'Draw'}
         </h2>
 
@@ -57,7 +64,8 @@ export default function GameOverModal({ data, playerColor, onRematch, onBackToLo
 
         {/* Actions */}
         <div className="flex flex-col gap-2 pt-2">
-          <button
+          {rematchOffered && <p role="status">Opponent wants a rematch</p>}
+          <button autoFocus
             onClick={onRematch}
             disabled={waitingForRematch}
             className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gold hover:bg-gold-dark text-black font-semibold rounded-lg transition-all disabled:opacity-50"
@@ -76,6 +84,6 @@ export default function GameOverModal({ data, playerColor, onRematch, onBackToLo
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }

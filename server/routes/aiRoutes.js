@@ -1,15 +1,11 @@
-const express = require('express');
-const router = express.Router();
-const { suggestMove, getPersonalities, getPersonalityChat, explainMove } = require('../controllers/aiController');
+const router = require('express').Router();
+const { suggestMove, getPersonalities } = require('../controllers/aiController');
+const { limit } = require('../middleware/limits');
 
-// Existing: Compute AI move (Minimax engine)
-router.post('/move', suggestMove);
-
-// Phase 2: Bot personality endpoints
+const compute = limit(24, 60000);
+router.post('/move', compute, suggestMove);
 router.get('/personalities', getPersonalities);
-router.post('/personality/chat', getPersonalityChat);
-
-// Phase 2: RAG-powered coaching (add ?agent=true for agent mode)
-router.post('/coach/explain', explainMove);
+router.post('/personality/chat', limit(50, 60000), (req, res) => req.app.locals.ai.chat(req, res));
+router.post('/coach/explain', compute, (req, res) => req.app.locals.ai.explain(req, res));
 
 module.exports = router;

@@ -11,8 +11,8 @@ export interface User {
 
 export interface GameRecord {
   _id: string
-  white: { userId: string; username: string; rating: number }
-  black: { userId: string; username: string; rating: number }
+  white: { userId?: string; username: string; rating: number }
+  black: { userId?: string; username: string; rating: number }
   result: 'white_win' | 'black_win' | 'draw' | 'in_progress'
   termination: string
   pgn: string
@@ -24,6 +24,8 @@ export interface GameRecord {
   createdAt: string
 }
 
+export type GameSummary = Omit<GameRecord, 'pgn' | 'aiSummary'>
+
 export interface ChatMessage {
   username: string
   text: string
@@ -33,7 +35,6 @@ export interface ChatMessage {
 export interface GameOverData {
   result: string
   termination: string
-  pgn: string
   moves: number
   whiteRatingDelta: number
   blackRatingDelta: number

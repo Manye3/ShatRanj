@@ -1,133 +1,49 @@
 const User = require('../models/User');
-const jwt = require('jsonwebtoken');
-const mongoose = require('mongoose');
-const memStore = require('../utils/memoryStore');
+const bcrypt = require('bcrypt');
 
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax',
-  maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-};
+const handle = /^[a-zA-Z0-9_-]{3,20}$/;
+const dummyHash = bcrypt.hashSync('account timing placeholder', 10);
 
-function isDBConnected() {
-  return mongoose.connection.readyState === 1;
-}
-
-function makeToken(user) {
-  return jwt.sign(
-    { id: user.id || user._id || user.username, username: user.username },
-    process.env.JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-}
-
-function toPublic(user) {
-  return {
-    id: user.id || user._id || user.username,
-    username: user.username,
-    rating: user.rating || 1200,
-    wins: user.wins || 0,
-    losses: user.losses || 0,
-    draws: user.draws || 0,
-    gamesPlayed: user.gamesPlayed || 0,
-    createdAt: user.createdAt || new Date().toISOString(),
-  };
+function validCredentials(body, registering) {
+  if (!body || typeof body.username !== 'string' || typeof body.password !== 'string') return false;
+  const name = body.username.trim();
+  const bytes = Buffer.byteLength(body.password);
+  if (!name || name.length > 20 || !bytes || bytes > 72) return false;
+  return !registering || (handle.test(name) && name.toLowerCase() !== 'leaderboard' &&
+    [...body.password].length >= 15 && body.password.trim().length > 0);
 }
 
 async function register(req, res) {
-  try {
-    const { username, password } = req.body;
-    if (!username || !password) {
-      return res.status(400).json({ message: 'Username and password required' });
-    }
-    if (username.length < 3 || username.length > 20) {
-      return res.status(400).json({ message: 'Username must be 3-20 characters' });
-    }
-    if (password.length < 4) {
-      return res.status(400).json({ message: 'Password must be at least 4 characters' });
-    }
-
-    if (isDBConnected()) {
-      const existing = await User.findOne({ username });
-      if (existing) {
-        return res.status(409).json({ message: 'Username already taken' });
-      }
-      const user = await User.create({ username, passwordHash: password });
-      const token = makeToken(user);
-      res.cookie('token', token, COOKIE_OPTIONS);
-      return res.status(201).json(user.toPublic());
-    } else {
-      if (memStore.users.has(username)) {
-        return res.status(409).json({ message: 'Username already taken' });
-      }
-      const user = {
-        id: username,
-        username,
-        password,
-        rating: 1200, wins: 0, losses: 0, draws: 0, gamesPlayed: 0,
-        createdAt: new Date().toISOString(),
-      };
-      memStore.users.set(username, user);
-      const token = makeToken(user);
-      res.cookie('token', token, COOKIE_OPTIONS);
-      return res.status(201).json(toPublic(user));
-    }
-  } catch (err) {
-    console.error('Register error:', err);
-    return res.status(500).json({ message: 'Server error' });
+  if (!validCredentials(req.body, true)) {
+    return res.status(400).json({ message: 'Use 3–20 letters, digits, _ or - and a password of at least 15 characters (up to 72 bytes). The name leaderboard is reserved.' });
   }
+  const username = req.body.username.trim();
+  const user = await User.create({ username, passwordHash: req.body.password });
+  await req.app.locals.sessions.create(req, res, user);
+  res.status(201).json(user.toPublic());
 }
 
 async function login(req, res) {
-  try {
-    const { username, password } = req.body;
-    if (!username || !password) {
-      return res.status(400).json({ message: 'Username and password required' });
-    }
-
-    if (isDBConnected()) {
-      const user = await User.findOne({ username });
-      if (!user) return res.status(401).json({ message: 'Invalid credentials' });
-      const valid = await user.comparePassword(password);
-      if (!valid) return res.status(401).json({ message: 'Invalid credentials' });
-      const token = makeToken(user);
-      res.cookie('token', token, COOKIE_OPTIONS);
-      return res.json(user.toPublic());
-    } else {
-      const user = memStore.users.get(username);
-      if (!user || user.password !== password) {
-        return res.status(401).json({ message: 'Invalid credentials' });
-      }
-      const token = makeToken(user);
-      res.cookie('token', token, COOKIE_OPTIONS);
-      return res.json(toPublic(user));
-    }
-  } catch (err) {
-    console.error('Login error:', err);
-    return res.status(500).json({ message: 'Server error' });
-  }
+  if (!validCredentials(req.body, false)) return res.status(400).json({ message: 'Check username and password length.' });
+  const user = await User.findOne({ username: req.body.username.trim() }).select('+passwordHash');
+  const valid = await bcrypt.compare(req.body.password, user?.passwordHash || dummyHash);
+  if (!valid || !user) return res.status(401).json({ message: 'Invalid credentials' });
+  await req.app.locals.sessions.create(req, res, user);
+  res.json(user.toPublic());
 }
 
-function logout(req, res) {
-  res.clearCookie('token', COOKIE_OPTIONS);
-  return res.json({ message: 'Logged out' });
+async function logout(req, res) {
+  const { revoke, cookie } = req.app.locals.sessions;
+  await revoke(req.cookies.token);
+  res.clearCookie('token', cookie);
+  res.json({ message: 'Logged out' });
 }
 
 async function me(req, res) {
-  try {
-    if (isDBConnected()) {
-      const user = await User.findById(req.user.id);
-      if (!user) return res.status(404).json({ message: 'User not found' });
-      return res.json(user.toPublic());
-    } else {
-      const user = memStore.users.get(req.user.username);
-      if (!user) return res.status(404).json({ message: 'User not found' });
-      return res.json(toPublic(user));
-    }
-  } catch (err) {
-    return res.status(500).json({ message: 'Server error' });
-  }
+  const player = await req.app.locals.sessions.identify(req.cookies.token);
+  if (!player) return res.status(401).json({ message: 'Sign in to continue' });
+  const { session: _session, expires: _expires, ...user } = player;
+  res.json(user);
 }
 
-module.exports = { register, login, logout, me };
+module.exports = { register, login, logout, me, validCredentials };

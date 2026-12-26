@@ -1,0 +1,42 @@
+name: Verify ShatRanj
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+            server/package-lock.json
+      - run: npm ci
+      - run: npm run setup
+      - name: Check dependency advisories
+        run: |
+          npm audit --audit-level=high
+          npm audit --prefix client --audit-level=high
+          npm audit --prefix server --audit-level=high
+      - name: Install isolated test database
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=mongodb-linux-x86_64-ubuntu2404-8.0.12
+          curl -fsSL --retry 3 "https://fastdl.mongodb.org/linux/$archive.tgz" -o mongo.tgz
+          echo "7665edf8ec6f0da2515c49f784da22619f686fffed990a7696c5365ee9d334b3  mongo.tgz" | sha256sum -c -
+          tar -xzf mongo.tgz "$archive/bin/mongod"
+          echo "MONGOD_BIN=$PWD/$archive/bin/mongod" >> "$GITHUB_ENV"
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npm run verify

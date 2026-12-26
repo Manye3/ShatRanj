@@ -1,0 +1,21 @@
+{
+  "name": "shatranj",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "setup": "npm ci --prefix server && npm ci --prefix client",
+    "lint": "oxlint server client/src tests playwright.config.cjs --deny-warnings",
+    "typecheck": "npm run typecheck --prefix client",
+    "build": "npm run build --prefix client",
+    "test": "node --test server/test/*.test.js",
+    "test:e2e": "playwright test",
+    "benchmark": "node server/test/benchmark.js",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0",
+    "oxlint": "^1.45.0"
+  }
+}

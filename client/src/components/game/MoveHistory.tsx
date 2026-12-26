@@ -16,7 +16,7 @@ export default function MoveHistory({ moves }: Props) {
   }
 
   return (
-    <div ref={scrollRef} className="h-64 overflow-y-auto bg-dark-bg rounded-lg p-3 border border-dark-border">
+    <div ref={scrollRef} data-testid="moves" className="h-64 overflow-y-auto bg-dark-bg rounded-lg p-3 border border-dark-border">
       {pairs.length === 0 ? (
         <p className="text-gray-600 text-sm text-center mt-8">No moves yet</p>
       ) : (

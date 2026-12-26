@@ -1,73 +1,106 @@
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const express = require('express');
-const http = require('http');
+const http = require('node:http');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
-const connectDB = require('./config/db');
-const { initVectorStore } = require('./utils/vectorDb');
-const authRoutes = require('./routes/authRoutes');
-const aiRoutes = require('./routes/aiRoutes');
-const userRoutes = require('./routes/userRoutes');
-const gameRoutes = require('./routes/gameRoutes');
-const setupSockets = require('./sockets/socketHandler');
-
-const app = express();
-
-// Middleware
-app.use(express.json());
-app.use(cookieParser());
-app.use(cors({
-  origin: process.env.CLIENT_URL || 'http://localhost:5173',
-  credentials: true,
-}));
-
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/ai', aiRoutes);
-app.use('/api/users', userRoutes);
-app.use('/api/games', gameRoutes);
-
-// Health check
-app.get('/api/health', (req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
-
-// Socket.IO setup
-const server = http.createServer(app);
 const { Server } = require('socket.io');
-const io = new Server(server, {
-  cors: {
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
-});
+const mongoose = require('mongoose');
+const connectDB = require('./config/db');
+const settings = require('./config/settings');
+const makeSessions = require('./middleware/auth');
+const setupSockets = require('./sockets/socketHandler');
+const roomManager = require('./game/rooms');
+const { createProvider } = require('./utils/provider');
+const { aiService } = require('./controllers/aiController');
+const engineQueue = require('./utils/engineQueue');
+const { limit } = require('./middleware/limits');
 
-setupSockets(io);
-
-// Start server and initialize RAG vector store
-const PORT = process.env.PORT || 4000;
-connectDB(process.env.MONGO_URI)
-  .then(() => {
-    return initVectorStore();
-  })
-  .then(() => {
-    server.listen(PORT, () => {
-      console.log(`
-╔═══════════════════════════════════════╗
-║       ♛ ShatRanj Server v2.0         ║
-║───────────────────────────────────────║
-║  Port:   ${String(PORT).padEnd(28)}║
-║  Mode:   ${(process.env.NODE_ENV || 'development').padEnd(28)}║
-║  Client: ${(process.env.CLIENT_URL || 'http://localhost:5173').padEnd(28)}║
-╚═══════════════════════════════════════╝
-      `);
-    });
-  })
-  .catch((err) => {
-    console.error('DB connection failed:', err.message);
-    // Still initialize vector store and start server without DB
-    initVectorStore().then(() => {
-      server.listen(PORT, () => {
-        console.log(`Server running on ${PORT} (DB not connected — some features unavailable)`);
-      });
-    });
+async function start(config = settings(), provider = createProvider(process.env)) {
+  const app = express();
+  const server = http.createServer(app);
+  let ready = false;
+  const available = () => ready && mongoose.connection.readyState === 1;
+  const allowed = origin => !origin || origin === config.client;
+  const corsOptions = { origin: config.client, credentials: true };
+  const parseCookies = cookieParser();
+  const io = new Server(server, {
+    cors: corsOptions, maxHttpBufferSize: 32768,
+    allowRequest: (req, cb) => cb(null, allowed(req.headers.origin)),
   });
+  io.engine.use(parseCookies);
+  app.disable('x-powered-by');
+  app.locals.sessions = makeSessions(config, io);
+  app.locals.engine = engineQueue();
+  app.locals.ai = aiService(provider);
+  app.use((req, res, next) => {
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" });
+    if (!allowed(req.headers.origin)) return res.status(403).json({ message: 'Unexpected request origin' });
+    if (req.method === 'POST' && !req.is('application/json')) {
+      return res.status(415).json({ message: 'Send application/json' });
+    }
+    next();
+  });
+  app.use(cors(corsOptions), parseCookies, express.json({ limit: '48kb' }));
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok', rated: available(), uptime: process.uptime() }));
+  app.get('/api/ready', (_req, res) => res.status(available() ? 200 : 503).json({ rated: available() }));
+  app.use('/api', limit(300, 60000));
+  app.use('/api/ai', require('./routes/aiRoutes'));
+  app.use('/api', (_req, res, next) => available() ? next() :
+    res.status(503).json({ message: 'Accounts and online matches are offline. Guest bot games are available.' }));
+  app.use('/api/auth', require('./routes/authRoutes'));
+  app.use('/api/users', require('./routes/userRoutes'));
+  app.use('/api/games', require('./routes/gameRoutes'));
+  app.use((_req, res) => res.status(404).json({ message: 'Unknown endpoint' }));
+  app.use((err, _req, res, _next) => {
+    if (err.code === 11000) return res.status(409).json({ message: 'Username already taken' });
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ message: 'Malformed JSON' });
+    if (err.status === 413) return res.status(413).json({ message: 'Request too large' });
+    if (err.status === 400 || err.status === 503) return res.status(err.status).json({ message: err.message });
+    console.error('Request failed:', err.name);
+    res.status(available() ? 500 : 503).json({ message: 'Unable to complete request' });
+  });
+
+  const transactions = await connectDB(config.mongo, config.production).catch(async err => {
+    await mongoose.disconnect();
+    throw err;
+  });
+  const rooms = roomManager(io, transactions, available);
+  setupSockets(io, rooms, app.locals.sessions, available);
+  if (config.mongo) {
+    await rooms.start();
+    ready = true;
+  }
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(config.port, config.host, resolve);
+  });
+
+  async function close() {
+    ready = false;
+    await rooms.close();
+    await app.locals.engine.close();
+    await io.close();
+    await mongoose.disconnect();
+  }
+  return { server, close };
+}
+
+if (require.main === module) {
+  start().then(({ server, close }) => {
+    console.log('ShatRanj listening on', server.address().port);
+    let stopping = false;
+    const stop = () => {
+      if (stopping) return;
+      stopping = true;
+      close().catch(() => { process.exitCode = 1; });
+    };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+    process.once('message', message => { if (message === 'shutdown') stop(); });
+  }).catch(err => {
+    console.error('Startup failed:', err.name === 'Error' ? err.message : err.name);
+    process.exit(1);
+  });
+}
+module.exports = { start };

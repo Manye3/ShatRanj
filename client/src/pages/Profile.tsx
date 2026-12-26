@@ -1,41 +1,75 @@
+import { Chess } from 'chess.js'
+import { formatAnalysis } from '@/lib/analysis'
+import { toast } from 'sonner'
 import { useParams } from 'react-router-dom'
-import { useState, useEffect } from 'react'
-import { User, GameRecord } from '@/types'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { User, GameRecord, GameSummary } from '@/types'
 import * as api from '@/lib/api'
 import { Trophy, TrendingDown, Minus, Clock, ChevronDown, ChevronUp, Brain, Loader2, Download, Sparkles } from 'lucide-react'
 
 export default function Profile() {
   const { username } = useParams<{ username: string }>()
   const [profile, setProfile] = useState<User | null>(null)
-  const [games, setGames] = useState<GameRecord[]>([])
+  const [games, setGames] = useState<GameSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [expandedGameId, setExpandedGameId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<GameRecord | null>(null)
+  const pageRequest = useRef(0)
   const [coachAnalysis, setCoachAnalysis] = useState<Record<string, string>>({})
+  const [shown, setShown] = useState('')
   const [coachLoading, setCoachLoading] = useState<string | null>(null)
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<Record<string, number>>({})
 
   useEffect(() => {
     if (!username) return
+    let active = true
     setLoading(true)
+    setProfile(null)
+    pageRequest.current++
+    setPage(1)
+    setExpandedGameId(null)
+    setCoachAnalysis({})
+    setSelectedMoveIndex({})
+    setShown('')
     Promise.all([
       api.getProfile(username),
       api.getGameHistory(username, 1),
     ]).then(([u, g]) => {
+      if (!active) return
       setProfile(u)
       setGames(g.games)
       setTotalPages(g.pages)
-    }).catch(() => {}).finally(() => setLoading(false))
+    }).catch(() => { if (active) toast.error('Unable to load player') }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [username])
 
   const loadPage = async (p: number) => {
     if (!username) return
-    const g = await api.getGameHistory(username, p)
+    const requestId = ++pageRequest.current
+    const g = await api.getGameHistory(username, p).catch(() => null)
+    if (requestId !== pageRequest.current) return
+    setExpandedGameId(null)
+    if (!g) return toast.error('Unable to load match history')
     setGames(g.games)
     setPage(p)
     setTotalPages(g.pages)
   }
+
+  useEffect(() => {
+    setDetail(null)
+    if (!expandedGameId) return
+    let active = true
+    api.getGame(expandedGameId).then(game => {
+      if (active) setDetail(game)
+    }).catch(() => {
+      if (!active) return
+      setExpandedGameId(null)
+      toast.error('Unable to load this game. Try again.')
+    })
+    return () => { active = false }
+  }, [expandedGameId])
 
   const toggleExpand = (gameId: string) => {
     setExpandedGameId(prev => prev === gameId ? null : gameId)
@@ -43,13 +77,14 @@ export default function Profile() {
 
   const handleExplainMove = async (game: GameRecord, moveIdx: number, useAgent = false) => {
     const key = `${game._id}-${moveIdx}${useAgent ? '-agent' : ''}`
+    setShown(key)
     if (coachAnalysis[key]) return // Already analyzed
     setCoachLoading(key)
     try {
       const result = await api.explainMove(game.pgn, moveIdx, useAgent)
-      setCoachAnalysis(prev => ({ ...prev, [key]: result.analysis }))
+      setCoachAnalysis(prev => ({ ...prev, [key]: formatAnalysis(result) }))
     } catch {
-      setCoachAnalysis(prev => ({ ...prev, [key]: 'Unable to analyze this move right now. Please try again.' }))
+      toast.error('Unable to analyze this move right now. Please try again.')
     }
     setCoachLoading(null)
   }
@@ -64,15 +99,14 @@ export default function Profile() {
     URL.revokeObjectURL(url)
   }
 
-  const parseMoves = (pgn: string): string[] => {
-    if (!pgn) return []
-    return pgn
-      .replace(/\d+\.\s*/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .split(' ')
-      .filter(m => m && !m.includes('.') && !['1-0', '0-1', '1/2-1/2', '*'].includes(m))
-  }
+  const moves = useMemo(() => {
+    if (!detail?.pgn) return []
+    try {
+      const chess = new Chess()
+      chess.loadPgn(detail.pgn)
+      return chess.history()
+    } catch { return [] }
+  }, [detail])
 
   if (loading) return (
     <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center">
@@ -93,7 +127,7 @@ export default function Profile() {
     <div className="max-w-3xl mx-auto px-4 py-8 animate-fade-in">
       {/* Profile header */}
       <div className="bg-dark-card border border-dark-border rounded-xl p-6 mb-6">
-        <div className="flex items-center gap-4 mb-6">
+        <div className="flex flex-wrap items-center gap-4 mb-6 break-all">
           <div className="w-16 h-16 rounded-full bg-gold/10 flex items-center justify-center text-2xl border border-gold/30">♛</div>
           <div>
             <h1 className="text-2xl font-bold">{profile.username}</h1>
@@ -105,7 +139,7 @@ export default function Profile() {
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
             { label: 'Games', value: profile.gamesPlayed, icon: <Clock size={14} /> },
             { label: 'Wins', value: profile.wins, icon: <Trophy size={14} className="text-green-400" /> },
@@ -135,21 +169,21 @@ export default function Profile() {
               const delta = isWhite ? g.whiteRatingDelta : g.blackRatingDelta
               const opponent = isWhite ? g.black.username : g.white.username
               const isExpanded = expandedGameId === g._id
-              const moves = parseMoves(g.pgn)
               const currentMoveIdx = selectedMoveIndex[g._id] ?? -1
 
               return (
                 <div key={g._id} className="bg-dark-bg rounded-lg border border-dark-border/50 overflow-hidden">
                   {/* Collapsed row */}
                   <button
+                    aria-expanded={isExpanded}
                     onClick={() => toggleExpand(g._id)}
-                    className="w-full flex items-center gap-3 p-3 text-sm hover:bg-dark-hover/30 transition-colors"
+                    className="w-full flex flex-wrap items-center gap-3 p-3 break-all text-sm hover:bg-dark-hover/30 transition-colors"
                   >
                     <div className={`w-2 h-2 rounded-full flex-shrink-0 ${won ? 'bg-green-500' : lost ? 'bg-red-500' : 'bg-yellow-500'}`} />
                     <span className="text-gray-400">vs</span>
                     <span className="font-medium flex-1 text-left">{opponent}</span>
                     <span className="text-xs text-gray-500">{g.timeControl}</span>
-                    <span className="text-xs text-gray-500">{g.moves} moves</span>
+                    <span className="text-xs text-gray-500">{Math.ceil(g.moves / 2)} moves</span>
                     <span className={`text-xs font-mono font-bold ${delta >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                       {delta >= 0 ? '+' : ''}{delta}
                     </span>
@@ -157,7 +191,8 @@ export default function Profile() {
                   </button>
 
                   {/* Expanded panel */}
-                  {isExpanded && (
+                  {isExpanded && detail?._id !== g._id && <p role="status" className="p-3 text-sm">Loading game…</p>}
+                  {isExpanded && detail?._id === g._id && (
                     <div className="border-t border-dark-border/50 p-4 space-y-4 animate-fade-in">
                       {/* Game details */}
                       <div className="flex flex-wrap gap-2 text-xs">
@@ -166,7 +201,7 @@ export default function Profile() {
                         </span>
                         <span className="px-2 py-1 rounded bg-dark-card text-gray-400">{g.termination}</span>
                         <span className="px-2 py-1 rounded bg-dark-card text-gray-400">{g.timeControl}</span>
-                        <button onClick={() => downloadPgn(g)} className="px-2 py-1 rounded bg-dark-card text-gray-400 hover:text-gold transition-colors flex items-center gap-1">
+                        <button onClick={() => downloadPgn(detail)} className="px-2 py-1 rounded bg-dark-card text-gray-400 hover:text-gold transition-colors flex items-center gap-1">
                           <Download size={10} /> PGN
                         </button>
                       </div>
@@ -180,6 +215,7 @@ export default function Profile() {
                               <button
                                 key={idx}
                                 onClick={() => {
+                                  setShown('')
                                   setSelectedMoveIndex(prev => ({ ...prev, [g._id]: idx }))
                                 }}
                                 className={`px-1.5 py-0.5 rounded text-xs font-mono transition-all ${
@@ -201,7 +237,7 @@ export default function Profile() {
                         <div className="space-y-2">
                           <div className="flex gap-2">
                             <button
-                              onClick={() => handleExplainMove(g, currentMoveIdx, false)}
+                              onClick={() => handleExplainMove(detail, currentMoveIdx, false)}
                               disabled={coachLoading !== null}
                               className="flex items-center gap-1.5 px-3 py-1.5 bg-gold/10 border border-gold/30 rounded-lg text-xs text-gold hover:bg-gold/20 transition-all disabled:opacity-50"
                             >
@@ -213,7 +249,7 @@ export default function Profile() {
                               Explain Move (RAG)
                             </button>
                             <button
-                              onClick={() => handleExplainMove(g, currentMoveIdx, true)}
+                              onClick={() => handleExplainMove(detail, currentMoveIdx, true)}
                               disabled={coachLoading !== null}
                               className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-500/10 border border-purple-500/30 rounded-lg text-xs text-purple-400 hover:bg-purple-500/20 transition-all disabled:opacity-50"
                             >
@@ -227,29 +263,28 @@ export default function Profile() {
                           </div>
 
                           {/* Analysis result */}
-                          {(coachAnalysis[`${g._id}-${currentMoveIdx}`] || coachAnalysis[`${g._id}-${currentMoveIdx}-agent`]) && (
+                          {coachAnalysis[shown] && shown.startsWith(g._id + '-') && (
                             <div className="bg-dark-card border border-dark-border rounded-lg p-3 animate-fade-in">
                               <div className="flex items-center gap-1.5 mb-2">
                                 <Brain size={12} className="text-gold" />
                                 <span className="text-xs font-medium text-gold">AI Coach Analysis</span>
-                                <span className="text-[10px] text-gray-600">Move {currentMoveIdx + 1}: {moves[currentMoveIdx]}</span>
+                                <span className="text-[10px] text-gray-600">{Math.floor(currentMoveIdx / 2) + 1}{currentMoveIdx % 2 ? '...' : '.'}{moves[currentMoveIdx]}</span>
                               </div>
                               <p className="text-sm text-gray-300 leading-relaxed whitespace-pre-wrap">
-                                {coachAnalysis[`${g._id}-${currentMoveIdx}-agent`] || coachAnalysis[`${g._id}-${currentMoveIdx}`]}
+                                {coachAnalysis[shown]}
                               </p>
                             </div>
                           )}
                         </div>
                       )}
 
-                      {/* AI Summary (Phase 2 placeholder) */}
-                      {g.aiSummary && (
+                      {detail.aiSummary && (
                         <div className="bg-dark-card border border-gold/20 rounded-lg p-3">
                           <div className="flex items-center gap-1.5 mb-2">
                             <Sparkles size={12} className="text-gold" />
                             <span className="text-xs font-medium text-gold">AI Match Summary</span>
                           </div>
-                          <p className="text-sm text-gray-300 leading-relaxed">{g.aiSummary}</p>
+                          <p className="text-sm text-gray-300 leading-relaxed">{detail.aiSummary}</p>
                         </div>
                       )}
                     </div>

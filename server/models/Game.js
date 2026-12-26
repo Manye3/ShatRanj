@@ -29,13 +29,12 @@ const GameSchema = new mongoose.Schema({
   moves: { type: Number, default: 0 },
   whiteRatingDelta: { type: Number, default: 0 },
   blackRatingDelta: { type: Number, default: 0 },
-  // Phase 2: AI-generated post-match summary
   aiSummary: { type: String, default: null },
   createdAt: { type: Date, default: Date.now },
 });
 
 // Index for fast queries on player game history
-GameSchema.index({ 'white.userId': 1, createdAt: -1 });
-GameSchema.index({ 'black.userId': 1, createdAt: -1 });
+GameSchema.index({ 'white.userId': 1, createdAt: -1, _id: -1 });
+GameSchema.index({ 'black.userId': 1, createdAt: -1, _id: -1 });
 
 module.exports = mongoose.model('Game', GameSchema);

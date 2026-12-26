@@ -10,7 +10,9 @@ const UserSchema = new mongoose.Schema({
     minlength: 3,
     maxlength: 20,
   },
+  lastGameId: { type: String, select: false },
   passwordHash: {
+    select: false,
     type: String,
     required: true,
   },
@@ -22,11 +24,12 @@ const UserSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
+UserSchema.index({ rating: -1, _id: 1 });
+
 // Hash password before save
-UserSchema.pre('save', async function (next) {
-  if (!this.isModified('passwordHash')) return next();
+UserSchema.pre('save', async function () {
+  if (!this.isModified('passwordHash')) return;
   this.passwordHash = await bcrypt.hash(this.passwordHash, 10);
-  next();
 });
 
 // Compare password
@@ -37,7 +40,7 @@ UserSchema.methods.comparePassword = async function (password) {
 // Strip sensitive fields from JSON
 UserSchema.methods.toPublic = function () {
   return {
-    id: this._id,
+    id: this.id,
     username: this.username,
     rating: this.rating,
     wins: this.wins,

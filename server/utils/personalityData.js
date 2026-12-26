@@ -248,7 +248,7 @@ function getPersonalityById(id) {
  * @returns {Array} Array of personality objects without systemPrompt
  */
 function getAllPersonalities() {
-  return personalities.map(({ systemPrompt, ...publicFields }) => publicFields);
+  return personalities.map(({ systemPrompt: _prompt, ...publicFields }) => publicFields);
 }
 
 module.exports = { personalities, getPersonalityById, getAllPersonalities };

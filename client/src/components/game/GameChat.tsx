@@ -29,7 +29,7 @@ export default function GameChat({ messages, onSend, username }: Props) {
           <p className="text-gray-600 text-sm text-center mt-8">No messages yet. Say hi!</p>
         ) : (
           messages.map((msg, i) => (
-            <div key={i} className="text-sm">
+            <div key={i} className="text-sm break-words">
               <span className={`font-semibold ${msg.username === username ? 'text-gold' : 'text-blue-400'}`}>
                 {msg.username}
               </span>
@@ -39,14 +39,14 @@ export default function GameChat({ messages, onSend, username }: Props) {
         )}
       </div>
       <div className="flex gap-2 p-2 border-t border-dark-border">
-        <input
+        <input maxLength={500} aria-label="Message"
           value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && handleSend()}
           placeholder="Type a message..."
           className="flex-1 bg-dark-card border border-dark-border rounded px-3 py-1.5 text-sm text-white placeholder:text-gray-600 focus:outline-none focus:border-gold/40"
         />
-        <button onClick={handleSend} className="p-2 text-gold hover:text-gold-light transition-colors">
+        <button aria-label="Send message" onClick={handleSend} className="p-2 text-gold hover:text-gold-light transition-colors">
           <Send size={16} />
         </button>
       </div>

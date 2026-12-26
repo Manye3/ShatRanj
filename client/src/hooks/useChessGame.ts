@@ -1,145 +1,174 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Chess, Move } from 'chess.js'
-import { getSocket } from '@/lib/socket'
-import { useSound } from '@/hooks/useSound'
-import { User, GameOverData, ChatMessage } from '@/types'
-import { Socket } from 'socket.io-client'
+import { Chess, type Move } from 'chess.js'
+import { toast } from 'sonner'
+import { getSocket, request } from '@/lib/socket'
+import { useAuth } from '@/context/AuthContext'
+import type { GameOverData, ChatMessage } from '@/types'
 
-interface GameState {
-  fen: string
-  pgn: string
-  moveHistory: Move[]
-  playerColor: 'w' | 'b' | null
-  opponent: { username: string; rating: number } | null
-  clocks: { whiteMs: number; blackMs: number }
-  isGameOver: boolean
-  gameOverData: GameOverData | null
-  drawOfferedToMe: boolean
-  myDrawOffered: boolean
-  waitingForRematch: boolean
-  waitingForOpponent: boolean
-  turn: 'w' | 'b'
-  lastMove: { from: string; to: string } | null
-  isCheck: boolean
-  messages: ChatMessage[]
+type Color = 'w' | 'b'
+type Player = { username: string; rating: number }
+type Scope = { roomId: string; round: string }
+type Tick = Scope & { revision: number; whiteTimeMs: number; blackTimeMs: number }
+type Frame = Tick & {
+  color: Color; turn: Color; white: Player; black: Player | null
+  phase: 'waiting' | 'active' | 'settling' | 'finished'
+  fen: string; pgn?: string; ply: number; last: { from: string; to: string; san: string } | null
+  draw: Color | null; rematch: Color[]; end: GameOverData | null
+  offline: Record<Color, number | null>
 }
+type Clock = Tick & { at: number }
 
-export function useChessGame(roomId: string, user: User | null) {
-  const chessRef = useRef(new Chess())
-  const socketRef = useRef<Socket | null>(null)
-  const { play } = useSound()
-
-  const [state, setState] = useState<GameState>({
-    fen: new Chess().fen(), pgn: '', moveHistory: [],
-    playerColor: null, opponent: null,
-    clocks: { whiteMs: 0, blackMs: 0 },
-    isGameOver: false, gameOverData: null,
-    drawOfferedToMe: false, myDrawOffered: false,
-    waitingForRematch: false, waitingForOpponent: true,
-    turn: 'w', lastMove: null, isCheck: false, messages: [],
-  })
+export function useChessGame(roomId: string) {
+  const { user, refresh } = useAuth()
+  const [frame, setFrame] = useState<Frame | null>(null)
+  const current = useRef<Frame | null>(null)
+  const [moveHistory, setMoveHistory] = useState<Move[]>([])
+  const [isCheck, setCheck] = useState(false)
+  const [clock, setClock] = useState<Clock | null>(null)
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [issue, setIssue] = useState('')
+  const [connected, setConnected] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [resume, setResume] = useState('')
+  const [now, setNow] = useState(() => performance.now())
+  const active = frame?.phase === 'active'
+  const userId = user?.id
 
   useEffect(() => {
+    if (!active) return
+    const timer = window.setInterval(() => setNow(performance.now()), 100)
+    return () => window.clearInterval(timer)
+  }, [active])
+
+  useEffect(() => {
+    if (!userId || !roomId) return
     const socket = getSocket()
-    if (!socket.connected) socket.connect()
-    socketRef.current = socket
+    let disposed = false
+    let attached = false
+    let received = -1
+    setIssue('')
+    setResume('')
+    setConnected(false)
+    setFrame(null)
+    setMessages([])
+    current.current = null
 
-    socket.emit('joinRoom', { roomId, username: user?.username })
-
-    const onGameStart = (data: any) => {
-      const isWhite = data.white.username === user?.username
-      const color = isWhite ? 'w' : 'b'
-      const opp = isWhite ? data.black : data.white
-      chessRef.current = new Chess(data.fen)
-      setState(prev => ({
-        ...prev, fen: data.fen, playerColor: color,
-        opponent: { username: opp.username, rating: opp.rating },
-        clocks: { whiteMs: data.whiteTimeMs, blackMs: data.blackTimeMs },
-        waitingForOpponent: false, turn: chessRef.current.turn(),
-        moveHistory: chessRef.current.history({ verbose: true }),
-        pgn: chessRef.current.pgn(),
-        isGameOver: false, gameOverData: null,
-        lastMove: null, isCheck: chessRef.current.isCheck(),
-        drawOfferedToMe: false, myDrawOffered: false, waitingForRematch: false,
-      }))
+    const join = async () => {
+      const res = await request(socket, 'joinRoom', { roomId })
+      if (!disposed && !res.ok) {
+        setIssue(res.message || 'Unable to join this game')
+        setResume(res.resume || '')
+      }
     }
-
-    const onMoveMade = (data: any) => {
-      try { chessRef.current.load(data.fen) } catch { chessRef.current = new Chess(data.fen) }
-      const isCheck = chessRef.current.isCheck()
-      if (data.move.captured) play('capture')
-      else if (isCheck) play('check')
-      else play('move')
-      setState(prev => ({
-        ...prev, fen: data.fen, pgn: data.pgn,
-        moveHistory: chessRef.current.history({ verbose: true }),
-        turn: data.turn, lastMove: { from: data.move.from, to: data.move.to },
-        isCheck, clocks: { whiteMs: data.whiteTimeMs, blackMs: data.blackTimeMs },
-        drawOfferedToMe: false, myDrawOffered: false,
-      }))
+    const matches = (data: Scope) => data.roomId === roomId && data.round === current.current?.round
+    const tick = (data: Tick) => {
+      if (!matches(data) || current.current?.revision !== data.revision) return
+      const at = performance.now()
+      setClock({ ...data, at })
+      setNow(at)
     }
-
-    const onClockTick = (data: any) => {
-      setState(prev => ({ ...prev, clocks: { whiteMs: data.whiteTimeMs, blackMs: data.blackTimeMs } }))
+    const receive = (data: Frame) => {
+      if (data.roomId !== roomId || disposed) return
+      const prev = current.current
+      if (matches(data) && data.revision < received) return
+      const next = new Chess()
+      try {
+        if (data.pgn !== undefined) {
+          if (data.pgn) next.loadPgn(data.pgn)
+          setMoveHistory(next.history({ verbose: true }))
+        } else {
+          if (!prev || !matches(data) || prev.ply + 1 !== data.ply || !data.last) return void join()
+          next.load(prev.fen)
+          const move = next.move(data.last.san)
+          if (next.fen() !== data.fen) throw Error('Position mismatch')
+          setMoveHistory(history => [...history, move])
+        }
+        if (next.fen() !== data.fen) throw Error('Position mismatch')
+      } catch {
+        if (data.pgn === undefined) void join()
+        else setIssue('Could not restore this position. Please reconnect.')
+        return
+      }
+      if (!matches(data)) setMessages([])
+      received = data.revision
+      current.current = data
+      setFrame(data)
+      setCheck(next.isCheck())
+      setIssue('')
+      setConnected(true)
+      tick(data)
+      if (data.phase === 'finished' && prev?.phase !== 'finished') void refresh()
     }
-
-    const onGameOver = (data: GameOverData) => {
-      play('gameEnd')
-      setState(prev => ({ ...prev, isGameOver: true, gameOverData: data, waitingForRematch: false }))
+    const disconnected = (reason: string) => {
+      setConnected(false)
+      if (reason === 'io server disconnect') {
+        setIssue('Your session ended. Sign in again.')
+        void refresh()
+      }
     }
-
-    const onDrawOffered = () => setState(prev => ({ ...prev, drawOfferedToMe: true }))
-    const onRematchRequested = () => {} // UI shows in gameOverData
-    const onChatMessage = (data: ChatMessage) => {
-      setState(prev => ({ ...prev, messages: [...prev.messages, data] }))
+    const error = (err: Error) => {
+      setIssue(err.message || 'Connection failed')
+      if (err.message === 'Sign in to play') void refresh()
     }
-    const onError = (data: any) => console.error('[Socket]', data.message)
-
-    socket.on('gameStart', onGameStart)
-    socket.on('moveMade', onMoveMade)
-    socket.on('clockTick', onClockTick)
-    socket.on('gameOver', onGameOver)
-    socket.on('drawOffered', onDrawOffered)
-    socket.on('rematchRequested', onRematchRequested)
-    socket.on('chatMessage', onChatMessage)
-    socket.on('error', onError)
-
+    const replaced = (data: Scope) => {
+      if (data.roomId === roomId) {
+        setConnected(false)
+        setIssue('This seat is open in another tab.')
+      }
+    }
+    const expired = (data: Scope) => {
+      if (data.roomId === roomId) setIssue('This room has expired.')
+    }
+    const chat = (data: ChatMessage & Scope) => {
+      if (matches(data)) setMessages(list => [...list.slice(-99), data])
+    }
+    // Do not join during a discarded StrictMode effect or while /me is still loading.
+    const start = window.setTimeout(() => {
+      attached = true
+      socket.on('connect', join).on('disconnect', disconnected).on('connect_error', error)
+        .on('roomState', receive).on('clockTick', tick).on('chatMessage', chat)
+        .on('seatReplaced', replaced).on('roomExpired', expired)
+      if (socket.connected) void join()
+      else socket.connect()
+    }, 0)
     return () => {
-      socket.off('gameStart', onGameStart)
-      socket.off('moveMade', onMoveMade)
-      socket.off('clockTick', onClockTick)
-      socket.off('gameOver', onGameOver)
-      socket.off('drawOffered', onDrawOffered)
-      socket.off('rematchRequested', onRematchRequested)
-      socket.off('chatMessage', onChatMessage)
-      socket.off('error', onError)
+      disposed = true
+      window.clearTimeout(start)
+      socket.off('connect', join).off('disconnect', disconnected).off('connect_error', error)
+        .off('roomState', receive).off('clockTick', tick).off('chatMessage', chat)
+        .off('seatReplaced', replaced).off('roomExpired', expired)
+      if (attached && socket.connected) socket.emit('leaveRoom', { roomId })
     }
-  }, [roomId, user, play])
+  }, [roomId, userId, retry, refresh])
 
-  const makeMove = useCallback((from: string, to: string, promotion?: string) => {
-    socketRef.current?.emit('makeMove', { roomId, move: { from, to, promotion } })
-  }, [roomId])
-
-  const resign = useCallback(() => socketRef.current?.emit('resign', { roomId }), [roomId])
-  const offerDraw = useCallback(() => {
-    socketRef.current?.emit('offerDraw', { roomId })
-    setState(prev => ({ ...prev, myDrawOffered: true }))
-  }, [roomId])
-  const acceptDraw = useCallback(() => socketRef.current?.emit('acceptDraw', { roomId }), [roomId])
-  const declineDraw = useCallback(() => {
-    socketRef.current?.emit('declineDraw', { roomId })
-    setState(prev => ({ ...prev, drawOfferedToMe: false }))
-  }, [roomId])
-  const requestRematch = useCallback(() => {
-    socketRef.current?.emit('requestRematch', { roomId })
-    setState(prev => ({ ...prev, waitingForRematch: true }))
-  }, [roomId])
-  const sendMessage = useCallback((text: string) => {
-    socketRef.current?.emit('sendMessage', { roomId, text })
+  const action = useCallback(async (event: string, extra: object = {}) => {
+    const data = current.current
+    if (!data || data.roomId !== roomId) return
+    const res = await request(getSocket(), event, { ...extra, roomId, revision: data.revision, round: data.round })
+    if (!res.ok) toast.error(res.message || 'Request failed')
   }, [roomId])
 
+  const color = frame?.color
+  const white = color === 'w'
+  const opponent = white ? frame?.black : frame?.white
+  const elapsed = clock ? Math.max(0, now - clock.at) : 0
+  const remaining = (c: Color, ms = 0) => Math.max(0, ms - (active && frame?.turn === c ? elapsed : 0))
   return {
-    ...state, chess: chessRef.current,
-    makeMove, resign, offerDraw, acceptDraw, declineDraw, requestRematch, sendMessage,
+    issue, resume, connected, retry: () => setRetry(x => x + 1),
+    waitingForOpponent: frame?.phase === 'waiting', settling: frame?.phase === 'settling',
+    offline: frame?.offline[white ? 'b' : 'w'] != null,
+    round: frame?.round, opponent, playerColor: color ?? null, myRating: (white ? frame?.white : frame?.black)?.rating,
+    clocks: { whiteMs: remaining('w',clock?.whiteTimeMs), blackMs: remaining('b',clock?.blackTimeMs) },
+    isGameOver: frame?.phase === 'finished', gameOverData: frame?.end, active: active && connected,
+    turn: frame?.turn, lastMove: frame?.last ?? null, fen: frame?.fen || '', isCheck,
+    messages, moveHistory,
+    myDrawOffered: Boolean(color && frame?.draw === color),
+    drawOfferedToMe: Boolean(frame?.draw && frame.draw !== color),
+    waitingForRematch: Boolean(color && frame?.rematch.includes(color)),
+    rematchOffered: Boolean(frame?.rematch.length && !frame.rematch.includes(white ? 'w' : 'b')),
+    makeMove: (from: string,to: string,promotion?: string) => action('makeMove',{ move: { from,to,promotion } }),
+    offerDraw: () => action('offerDraw'), resign: () => action('resign'),
+    acceptDraw: () => action('acceptDraw'), declineDraw: () => action('declineDraw'),
+    requestRematch: () => action('requestRematch'), sendMessage: (text: string) => action('sendMessage',{ text }),
   }
 }

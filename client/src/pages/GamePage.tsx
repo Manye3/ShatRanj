@@ -10,6 +10,7 @@ import GameChat from '@/components/game/GameChat'
 import GameControls from '@/components/game/GameControls'
 import GameOverModal from '@/components/game/GameOverModal'
 import VideoChat from '@/components/game/VideoChat'
+import { toast } from 'sonner'
 import { useState, useEffect } from 'react'
 
 export default function GamePage() {
@@ -18,13 +19,22 @@ export default function GamePage() {
   const navigate = useNavigate()
   const [tab, setTab] = useState<'moves' | 'chat' | 'video'>('moves')
 
-  useEffect(() => { if (!loading && !user) navigate('/login') }, [user, loading, navigate])
+  useEffect(() => { if (!loading && !user) navigate('/login?room=' + encodeURIComponent(roomId || ''), { replace: true }) }, [user, loading, navigate, roomId])
 
-  const game = useChessGame(roomId || '', user || null)
+  const game = useChessGame(roomId || '')
 
   if (loading || !user || !roomId) return (
     <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center">
       <div className="w-8 h-8 border-2 border-gold border-t-transparent rounded-full animate-spin" />
+    </div>
+  )
+
+  if (game.issue || (!game.connected && !game.round)) return (
+    <div className="max-w-md mx-auto text-center py-24 space-y-5">
+      <p role="status">{game.issue || 'Connecting to game…'}</p>
+      {game.issue && <button className="text-gold mx-4" onClick={game.retry}>Reconnect</button>}
+      {game.resume && <button className="text-gold mx-4" onClick={() => navigate('/game/' + game.resume)}>Resume game</button>}
+      <button className="text-gold" onClick={() => navigate('/lobby')}>Back to Lobby</button>
     </div>
   )
 
@@ -35,9 +45,13 @@ export default function GamePage() {
         <h3 className="text-lg font-semibold mb-2">Waiting for opponent</h3>
         <p className="text-sm text-gray-500 mb-4">Share this room code with your friend:</p>
         <div className="bg-dark-bg border border-gold/30 rounded-lg p-3 mb-4">
-          <span className="text-gold font-mono text-xl">{roomId}</span>
+          <span data-testid="room-code" className="text-gold font-mono text-xl">{roomId}</span>
         </div>
-        <p className="text-xs text-gray-600">Or share the URL from your browser</p>
+        <button className="text-gold mr-4" onClick={async () => {
+          try { await navigator.clipboard.writeText(window.location.href); toast.success('Link copied') }
+          catch { toast.error('Copy the room code or browser address instead.') }
+        }}>Copy Link</button>
+        <button onClick={() => navigate('/lobby')}>Cancel room</button>
       </div>
     </div>
   )
@@ -55,7 +69,7 @@ export default function GamePage() {
   const topName = oppUsername
   const bottomName = myUsername
   const topRating = oppRating
-  const bottomRating = user.rating
+  const bottomRating = game.myRating ?? user.rating
 
   return (
     <div className="min-h-[calc(100vh-4rem)] flex justify-center px-4 py-6">
@@ -65,7 +79,7 @@ export default function GamePage() {
           {/* Top player */}
           <div className="w-full max-w-[560px] flex items-center gap-3">
             <div className="flex-1"><PlayerCard username={topName} rating={topRating} color={topColor} isActive={game.turn === topColor} /></div>
-            <ChessClock timeMs={topClockMs} isActive={game.turn === topColor && !game.isGameOver} isPlayerClock={false} />
+            <ChessClock timeMs={topClockMs} isActive={game.turn === topColor && !game.isGameOver} />
           </div>
 
           <ChessBoard
@@ -74,20 +88,22 @@ export default function GamePage() {
             onMoveMade={game.makeMove}
             lastMove={game.lastMove}
             isCheck={game.isCheck}
-            gameOver={game.isGameOver}
+            gameOver={!game.active}
             isPlayerTurn={game.turn === game.playerColor}
           />
 
           {/* Bottom player */}
           <div className="w-full max-w-[560px] flex items-center gap-3">
             <div className="flex-1"><PlayerCard username={bottomName} rating={bottomRating} color={bottomColor} isActive={game.turn === bottomColor} /></div>
-            <ChessClock timeMs={bottomClockMs} isActive={game.turn === bottomColor && !game.isGameOver} isPlayerClock={true} />
+            <ChessClock timeMs={bottomClockMs} isActive={game.turn === bottomColor && !game.isGameOver} />
           </div>
         </div>
 
         {/* Right sidebar */}
         <div className="w-full lg:w-80 space-y-3">
-          {/* Tab switcher */}
+          {!game.connected && <p role="status">Reconnecting…</p>}
+          {game.settling && <p role="status">Saving result…</p>}
+          {game.offline && game.active && <p role="status">Opponent disconnected. Waiting for them to return…</p>}
           <div className="flex bg-dark-card border border-dark-border rounded-lg p-1">
             {(['moves', 'chat', 'video'] as const).map(t => (
               <button key={t} onClick={() => setTab(t)}
@@ -99,7 +115,7 @@ export default function GamePage() {
 
           {tab === 'moves' && <MoveHistory moves={game.moveHistory} />}
           {tab === 'chat' && <GameChat messages={game.messages} onSend={game.sendMessage} username={myUsername} />}
-          {tab === 'video' && <VideoChat socket={getSocket()} roomId={roomId} />}
+          {tab === 'video' && game.active && game.round && <VideoChat key={game.round} socket={getSocket()} roomId={roomId} round={game.round} />}
 
           <GameControls
             onResign={game.resign}
@@ -108,7 +124,7 @@ export default function GamePage() {
             onDeclineDraw={game.declineDraw}
             drawOfferedToMe={game.drawOfferedToMe}
             myDrawOffered={game.myDrawOffered}
-            gameOver={game.isGameOver}
+            gameOver={!game.active}
           />
         </div>
       </div>
@@ -119,6 +135,7 @@ export default function GamePage() {
           playerColor={game.playerColor}
           onRematch={game.requestRematch}
           onBackToLobby={() => navigate('/lobby')}
+          rematchOffered={game.rematchOffered}
           waitingForRematch={game.waitingForRematch}
         />
       )}

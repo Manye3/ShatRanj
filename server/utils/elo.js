@@ -45,8 +45,8 @@ function calculateElo(whiteRating, blackRating, result) {
   return {
     whiteNew: Math.max(100, whiteRating + whiteDelta),
     blackNew: Math.max(100, blackRating + blackDelta),
-    whiteDelta,
-    blackDelta,
+    whiteDelta: Math.max(100 - whiteRating, whiteDelta),
+    blackDelta: Math.max(100 - blackRating, blackDelta),
   };
 }
 

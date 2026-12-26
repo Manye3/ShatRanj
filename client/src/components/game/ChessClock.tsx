@@ -3,10 +3,9 @@ import { useMemo } from 'react'
 interface Props {
   timeMs: number
   isActive: boolean
-  isPlayerClock: boolean
 }
 
-export default function ChessClock({ timeMs, isActive, isPlayerClock }: Props) {
+export default function ChessClock({ timeMs, isActive }: Props) {
   const formatted = useMemo(() => {
     const totalSec = Math.max(0, Math.floor(timeMs / 1000))
     const min = Math.floor(totalSec / 60)
