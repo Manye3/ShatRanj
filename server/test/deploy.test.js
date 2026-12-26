@@ -70,3 +70,35 @@ test('optional relay accepts only complete configuration and issues short-lived 
   assert.equal(first.credential,require('node:crypto').createHmac('sha1',secret).update(first.username).digest('base64'));
   assert.ok(!JSON.stringify(first).includes(secret));
 });
+
+test('Render uses the assigned origin, one proxy hop and the platform port only in production', async () => {
+  const env = {
+    NODE_ENV:'production', RENDER:'true', RENDER_SERVICE_TYPE:'web', PORT:'10000',
+    RENDER_EXTERNAL_URL:'https://shatranj-test.onrender.com', MONGO_URI:'mongodb://localhost/test',
+    JWT_SECRET:randomBytes(32).toString('hex'),
+  };
+  const config = settings(env);
+  assert.equal(config.client,env.RENDER_EXTERNAL_URL);
+  assert.equal(config.port,10000);
+  assert.equal(config.proxy,1);
+  assert.equal(config.host,'0.0.0.0');
+  assert.throws(()=>settings({...env,RENDER_EXTERNAL_URL:'https://bad.onrender.com.invalid'}),/RENDER_EXTERNAL_URL/);
+  assert.throws(()=>settings({...env,RENDER_SERVICE_TYPE:'worker'}),/HTTPS/);
+  assert.throws(()=>settings({...env,TRUSTED_PROXY_IP:'127.0.0.1'}),/Render ingress/);
+  const { start } = require('../server');
+  const app = await start({...config, host:'127.0.0.1', port:0, mongo:undefined},null);
+  try {
+    const url = 'http://127.0.0.1:'+app.server.address().port+'/api/training/example';
+    const forwarded = { 'x-forwarded-proto':'https' };
+    assert.equal((await fetch(url,{headers:forwarded})).status,403);
+    const http = require('node:http');
+    const check = proto => new Promise((resolve,reject) => {
+      http.get(url,{headers:{Host:config.renderHost,'x-forwarded-proto':proto}},res=>{
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error',reject);
+    });
+    assert.equal(await check('http'),403);
+    assert.equal(await check('https'),200);
+  } finally { await app.close(); }
+});

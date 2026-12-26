@@ -30,7 +30,9 @@ async function start(config = settings(), provider = createProvider(process.env)
   const available = () => ready && mongoose.connection.readyState === 1;
   if (config.proxy) app.set('trust proxy',config.proxy);
   const isTrustedTransport = req => !config.proxy ||
-    (app.get('trust proxy fn')(req.socket.remoteAddress, 0) && req.headers['x-forwarded-proto'] === 'https');
+    (app.get('trust proxy fn')(req.socket.remoteAddress, 0) &&
+      (!config.renderHost || req.headers.host === config.renderHost) &&
+      req.headers['x-forwarded-proto'] === 'https');
   const allowed = origin => !origin || origin === config.client;
   const corsOptions = { origin: config.client, credentials: true };
   const parseCookies = cookieParser();

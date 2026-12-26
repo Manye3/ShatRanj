@@ -5,7 +5,10 @@ const { randomBytes } = require('node:crypto');
 
 function settings(env = process.env) {
   const production = env.NODE_ENV === 'production';
-  const client = env.CLIENT_URL || 'http://localhost:5173';
+  const render = production && env.RENDER === 'true' && env.RENDER_SERVICE_TYPE === 'web';
+  if (render && !/^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(env.RENDER_EXTERNAL_URL || ''))
+    throw Error('Render web services require an HTTPS RENDER_EXTERNAL_URL');
+  const client = env.CLIENT_URL || (render ? env.RENDER_EXTERNAL_URL : 'http://localhost:5173');
   const origin = new URL(client);
   if (origin.origin !== client || !['https:', 'http:'].includes(origin.protocol) ||
       (production && origin.protocol !== 'https:')) throw Error('Set CLIENT_URL to an exact origin (HTTPS in production)');
@@ -23,13 +26,16 @@ function settings(env = process.env) {
   if (tls && origin.protocol !== 'https:') throw Error('Use an HTTPS client with TLS');
   const proxy = env.TRUSTED_PROXY_IP?.trim();
   if (proxy && (!isIP(proxy) || tls)) throw Error('Configure either direct TLS or one trusted proxy IP');
-  if (production && !tls && !proxy) throw Error('Set both TLS files or TRUSTED_PROXY_IP for an HTTPS ingress');
+  if (render && (tls || proxy)) throw Error('Do not combine Render ingress with a second proxy or TLS listener');
+  if (production && !render && !tls && !proxy) throw Error('Set both TLS files or TRUSTED_PROXY_IP for an HTTPS ingress');
   if (env.SERVE_CLIENT && !['true','false'].includes(env.SERVE_CLIENT)) throw Error('SERVE_CLIENT must be true or false');
   const metricsToken = env.METRICS_TOKEN?.trim();
   if (metricsToken && (metricsToken.length < 32 || metricsToken === secret))
     throw Error('Use a separate monitoring token of at least 32 characters');
   return {
-    tls, proxy, relay: configureRelay(env), expectedRevision: env.EXPECTED_REVISION, metricsToken, serveClient: env.SERVE_CLIENT === 'true',
+    // The Render edge terminates TLS. Only trust the immediate forwarding hop.
+    tls, proxy: render ? 1 : proxy, renderHost: render ? origin.host : undefined,
+    relay: configureRelay(env), expectedRevision: env.EXPECTED_REVISION, metricsToken, serveClient: env.SERVE_CLIENT === 'true',
     client, production, mongo, port, secret: secret || randomBytes(32).toString('hex'),
     host: env.HOST || (production && !proxy ? '0.0.0.0' : '127.0.0.1'),
   };
