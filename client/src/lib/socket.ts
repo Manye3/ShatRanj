@@ -1,3 +1,4 @@
+import { ensureAwake } from './availability'
 import { serverOrigin } from './origin'
 import { io, Socket } from 'socket.io-client'
 
@@ -26,9 +27,11 @@ export async function request(socket: Socket, name: string, body: object): Promi
   }
 }
 
-export function connect(socket: Socket): Promise<void> {
-  if (socket.connected) return Promise.resolve()
-  return new Promise((resolve, reject) => {
+export async function connect(socket: Socket): Promise<void> {
+  if (socket.connected) return
+  await ensureAwake()
+  if (socket.connected) return
+  return new Promise<void>((resolve, reject) => {
     function clear() {
       socket.off('connect', success)
       socket.off('connect_error', failure)

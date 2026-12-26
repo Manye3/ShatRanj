@@ -104,3 +104,55 @@ test('a dropped WebSocket reconnects both seats to the same position without a r
     await second.close();
   }
 });
+
+test('an HTML loading page cannot be mistaken for a signed-in account', async ({page}) => {
+  await page.route('**/api/auth/me', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<title>Starting service</title>',
+  }));
+  await page.goto('/progress');
+  await expect(page.getByRole('alert')).toContainText('check your account');
+  await expect(page.getByRole('button',{name:'Logout'})).toHaveCount(0);
+  await page.unroute('**/api/auth/me');
+  await page.getByRole('button',{name:'Retry sign-in check'}).click();
+  await expect(page.getByText('Sample progress')).toBeVisible();
+});
+
+test('an idle tab waits for startup before sending a single login request', async ({page}) => {
+  await page.goto('/login');
+  await page.getByLabel('Username').fill('Guest');
+  await page.getByLabel('Password',{exact:true}).fill('synthetic input');
+  let checks = 0;
+  const submissions = [];
+  await page.route('**/api/health', route => {
+    checks++;
+    return checks === 1
+      ? route.fulfill({status:503, body:'Starting'})
+      : route.fulfill({json:{status:'ok'}});
+  });
+  await page.route('**/api/auth/login', route => {
+    submissions.push(checks);
+    return route.fulfill({status:401,json:{message:'Test login rejected'}});
+  });
+  await page.clock.setFixedTime(new Date(Date.now() + 20 * 60 * 1000));
+  await page.locator('form button[type="submit"]').click();
+  await expect(page.getByText('Test login rejected')).toBeVisible();
+  expect(submissions).toEqual([2]);
+});
+
+test('two days later a guest can load a new page after a startup interstitial', async ({page}) => {
+  await page.goto('/');
+  const link = page.getByRole('link',{name:'Explore sample progress'});
+  await expect(link).toBeVisible();
+  await expect(page.getByText(/^Build [a-f0-9]{16}$/)).toBeVisible();
+  let checks = 0;
+  await page.route('**/api/health', route => {
+    checks++;
+    return checks === 1
+      ? route.fulfill({status:200,contentType:'text/html',body:'Waking up'})
+      : route.continue();
+  });
+  await page.clock.setFixedTime(new Date(Date.now() + 2 * 86400000));
+  await link.click();
+  await expect(page.getByText('38 of 62 · All choices')).toBeVisible();
+  expect(checks).toBe(2);
+});

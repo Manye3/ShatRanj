@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Chess, type Move } from 'chess.js'
 import { toast } from 'sonner'
+import { ensureAwake } from '@/lib/availability'
 import { getSocket, request } from '@/lib/socket'
 import { useAuth } from '@/context/AuthContext'
 import type { GameOverData, ChatMessage } from '@/types'
@@ -119,7 +120,15 @@ export function useChessGame(roomId: string) {
       if (matches(data)) setMessages(list => [...list.slice(-99), data])
     }
     // Do not join during a discarded StrictMode effect or while /me is still loading.
-    const start = window.setTimeout(() => {
+    const start = window.setTimeout(async () => {
+      if (!socket.connected) {
+        try { await ensureAwake() }
+        catch {
+          if (!disposed) setIssue('Could not reach the chess server. Please reconnect.')
+          return
+        }
+        if (disposed) return
+      }
       attached = true
       socket.on('connect', join).on('disconnect', disconnected).on('connect_error', error)
         .on('roomState', receive).on('clockTick', tick).on('chatMessage', chat)

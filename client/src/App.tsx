@@ -1,3 +1,4 @@
+import { ensureAwake } from './lib/availability'
 import { Component, lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { useAuth } from './context/AuthContext'
 import { Link, Routes, Route, useLocation } from 'react-router-dom'
@@ -5,13 +6,18 @@ import Navbar from './components/layout/Navbar'
 import Home from './pages/Home'
 import Login from './pages/Login'
 import Lobby from './pages/Lobby'
-const GamePage = lazy(() => import('./pages/GamePage'))
-const PlayAI = lazy(() => import('./pages/PlayAI'))
-const Review = lazy(() => import('./pages/Review'))
-const Progress = lazy(() => import('./pages/Progress'))
-const Training = lazy(() => import('./pages/Training'))
-const Profile = lazy(() => import('./pages/Profile'))
 import { Toaster } from 'sonner'
+
+function lazyPage(load: () => Promise<{ default: React.ComponentType }>) {
+  return lazy(() => ensureAwake().then(load))
+}
+
+const GamePage = lazyPage(() => import('./pages/GamePage'))
+const PlayAI = lazyPage(() => import('./pages/PlayAI'))
+const Review = lazyPage(() => import('./pages/Review'))
+const Progress = lazyPage(() => import('./pages/Progress'))
+const Training = lazyPage(() => import('./pages/Training'))
+const Profile = lazyPage(() => import('./pages/Profile'))
 
 class PageBoundary extends Component<{children:ReactNode}> {
   state = {failed:false}

@@ -1,3 +1,4 @@
+import { ensureAwake, noteContact } from './availability'
 import { serverOrigin } from './origin'
 import axios from 'axios'
 import { User, GameRecord, GameSummary } from '@/types'
@@ -6,6 +7,20 @@ const API = axios.create({
   baseURL: `${serverOrigin}/api`,
   withCredentials: true,
   timeout: 17000,
+})
+
+API.interceptors.request.use(async config => {
+  await ensureAwake()
+  return config
+})
+
+API.interceptors.response.use(response => {
+  const type = String(response.headers['content-type']).split(';')[0].trim().toLowerCase()
+  if (type !== 'application/json' || !response.data || typeof response.data !== 'object') {
+    throw new Error('Unexpected server response. Check your connection and try again.')
+  }
+  noteContact()
+  return response
 })
 
 // ── Auth ──
