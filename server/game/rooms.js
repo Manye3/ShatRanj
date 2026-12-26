@@ -11,7 +11,7 @@ function validId(id) {
   return typeof id === 'string' && /^[a-f0-9]{8,16}$/.test(id);
 }
 
-function roomManager(io, transactions, available) {
+function roomManager(io, transactions, available, relay) {
   const rooms = new Map();
   const busy = new Map();
   const tasks = new Map();
@@ -236,9 +236,9 @@ function roomManager(io, transactions, available) {
     if (kind === 'end') return hangup(entry);
     if (kind === 'invite') {
       requireRule(!entry.call, 'Call already pending');
-      entry.call = { caller: color, accepted: false, until: timestamp() + 30000 };
+      entry.call = { caller: color, issued: new Set(), accepted: false, until: timestamp() + 30000 };
     } else if (kind === 'accept') {
-      requireRule(entry.call && entry.call.caller !== color && !entry.call.accepted, 'No invitation');
+      requireRule(entry.call && entry.call.caller !== color && !entry.call.accepted && timestamp() < entry.call.until, 'No invitation');
       entry.call.accepted = true;
     } else {
       requireRule(entry.call?.accepted, 'Call not accepted');
@@ -259,6 +259,13 @@ function roomManager(io, transactions, available) {
       const color = state && colorOf(state, socket.data.player.id);
       requireRule(color && entry.peers[color] === socket && socket.connected, 'Seat is unavailable');
       requireRule(data.round === state.round, 'Round has changed');
+      if (event === 'callRelay') {
+        const call = entry.call;
+        requireRule(state.phase === 'active' && call && !call.issued.has(color) &&
+          (call.accepted || (call.caller !== color && timestamp() < call.until)), 'No active call invitation');
+        call.issued.add(color);
+        return relay ? { relay: relay() } : {};
+      }
       if (event === 'signal') return signal(entry, color, data.data);
       if (event === 'sendMessage') {
         requireRule(typeof data.text === 'string' && data.text.trim().length && data.text.length <= 500, 'Enter 1–500 characters');

@@ -51,3 +51,22 @@ test('proxy mode accepts HTTPS forwarding from the configured hop only',async()=
     assert.equal((await fetch(url,{headers:{'x-forwarded-proto':'https'}})).status,403);
   } finally { await blocked.close(); }
 });
+
+test('optional relay accepts only complete configuration and issues short-lived coturn credentials', () => {
+  const relay = require('../config/relay');
+  const secret = randomBytes(32).toString('hex');
+  const env = { TURN_SECRET:secret, TURN_URLS:'turn:relay.test:3478?transport=udp, turns:[::1]:5349?transport=tcp' };
+  assert.equal(relay({}),null);
+  for (const bad of ['', 'https://host', 'turn:user@host', 'turn:bad..test', 'turn:host:0', 'turns:test?transport=udp', 'turn:host:65536'])
+    assert.throws(()=>relay({...env,TURN_URLS:bad}),/TURN_URLS/);
+  for (const bad of [{TURN_SECRET:''},{JWT_SECRET:secret},{METRICS_TOKEN:secret},{TURN_SECRET:'short'}])
+    assert.throws(()=>relay({...env,...bad}),/TURN_SECRET/);
+  const issue = settings(env).relay;
+  const first = issue();
+  const lifetime = Number(first.username.split(':')[0]) - Math.floor(Date.now()/1000);
+  assert.ok(lifetime >= 1799 && lifetime <= 1800);
+  assert.equal(first.urls.length,2);
+  assert.notEqual(issue().username,first.username);
+  assert.equal(first.credential,require('node:crypto').createHmac('sha1',secret).update(first.username).digest('base64'));
+  assert.ok(!JSON.stringify(first).includes(secret));
+});

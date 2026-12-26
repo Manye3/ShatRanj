@@ -1,3 +1,4 @@
+const configureRelay = require('./relay');
 const { isIP } = require('node:net');
 const { readFileSync } = require('node:fs');
 const { randomBytes } = require('node:crypto');
@@ -28,7 +29,7 @@ function settings(env = process.env) {
   if (metricsToken && (metricsToken.length < 32 || metricsToken === secret))
     throw Error('Use a separate monitoring token of at least 32 characters');
   return {
-    tls, proxy, expectedRevision: env.EXPECTED_REVISION, metricsToken, serveClient: env.SERVE_CLIENT === 'true',
+    tls, proxy, relay: configureRelay(env), expectedRevision: env.EXPECTED_REVISION, metricsToken, serveClient: env.SERVE_CLIENT === 'true',
     client, production, mongo, port, secret: secret || randomBytes(32).toString('hex'),
     host: env.HOST || (production && !proxy ? '0.0.0.0' : '127.0.0.1'),
   };

@@ -58,6 +58,10 @@ export default function VideoChat({ socket, roomId, round }: Props) {
 
     async function init() {
       const attempt = version
+      if (typeof RTCPeerConnection !== 'function' || !navigator.mediaDevices?.getUserMedia) {
+        end(true, 'Video calls are unavailable in this browser. You can keep playing.')
+        return
+      }
       show('connecting')
       clearTimeout(timeout)
       timeout = window.setTimeout(() => end(true, 'Could not connect the call.'), 25000)
@@ -68,7 +72,15 @@ export default function VideoChat({ socket, roomId, round }: Props) {
       }
       stream = media
       if (local.current) local.current.srcObject = stream
-      const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
+      const reply = await request(socket, 'callRelay', { roomId, round })
+      if (disposed || version !== attempt) return
+      if (!reply.ok) {
+        end(true, reply.message || 'Call unavailable')
+        return
+      }
+      const iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+      if (reply.relay) iceServers.push(reply.relay)
+      const peer = new RTCPeerConnection({ iceServers })
       pc = peer
       peer.ontrack = event => {
         if (pc === peer && remote.current) remote.current.srcObject = event.streams[0]
@@ -90,7 +102,9 @@ export default function VideoChat({ socket, roomId, round }: Props) {
     async function process(data: Signal) {
       if (data.kind === 'invite') {
         if (stage === 'idle') { show('incoming'); setError('') }
-      } else if (data.kind === 'end') end(false)
+      } else if (data.kind === 'end') {
+        if (stage !== 'idle') end(false, stage === 'ringing' ? 'No answer. You can try again.' : 'Call ended.')
+      }
       else if (data.kind === 'accept' && stage === 'ringing') {
         const peer = await init()
         if (!peer) return
@@ -110,9 +124,15 @@ export default function VideoChat({ socket, roomId, round }: Props) {
       }
     }
 
-    function failure() { end(true, 'Call unavailable. Check camera and microphone permissions.') }
+    function failure(attempt: number) {
+      return (reason: unknown) => {
+        if (disposed || version !== attempt) return
+        const denied = reason instanceof DOMException && ['NotAllowedError', 'NotFoundError', 'NotReadableError'].includes(reason.name)
+        end(true, denied ? 'Check camera and microphone permissions or device availability.' : 'Call unavailable. Please retry.')
+      }
+    }
     const onSignal = (msg: { roomId: string; round: string; data: Signal }) => {
-      if (roomId === msg.roomId && round === msg.round) void process(msg.data).catch(failure)
+      if (roomId === msg.roomId && round === msg.round) void process(msg.data).catch(failure(version))
     }
     controls.current = {
       end: () => end(true),
@@ -122,15 +142,20 @@ export default function VideoChat({ socket, roomId, round }: Props) {
           show('ringing')
           void send(data)
         } else if (data.kind === 'accept' && stage === 'incoming') {
-          void init().then(peer => { if (peer) void send(data) }).catch(failure)
+          void init().then(peer => { if (peer) void send(data) }).catch(failure(version))
         }
       },
     }
     const stop = () => end(true)
+    const disconnected = () => {
+      if (stage !== 'idle') end(false, 'Call stopped. Reconnect to try again.')
+    }
+    socket.on('disconnect', disconnected)
     socket.on('signal', onSignal)
     window.addEventListener('pagehide', stop)
     return () => {
       disposed = true
+      socket.off('disconnect', disconnected)
       socket.off('signal', onSignal)
       window.removeEventListener('pagehide', stop)
       controls.current = null

@@ -16,7 +16,7 @@ export function disconnectSocket() {
   socket = null
 }
 
-export type Reply = { ok: boolean; message?: string; roomId?: string; resume?: string }
+export type Reply = { ok: boolean; message?: string; roomId?: string; resume?: string; relay?: RTCIceServer }
 export async function request(socket: Socket, name: string, body: object): Promise<Reply> {
   if (!socket.connected) return { ok: false, message: 'Reconnecting. Please try again.' }
   try {

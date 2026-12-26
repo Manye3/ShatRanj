@@ -10,7 +10,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -38,8 +38,9 @@ jobs:
           echo "7665edf8ec6f0da2515c49f784da22619f686fffed990a7696c5365ee9d334b3  mongo.tgz" | sha256sum -c -
           tar -xzf mongo.tgz "$archive/bin/mongod"
           echo "MONGOD_BIN=$PWD/$archive/bin/mongod" >> "$GITHUB_ENV"
-      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npx playwright install --with-deps chromium firefox webkit --only-shell
       - run: npm run verify
+      - run: npm run test:ingress
       - run: npm run evaluate
       - run: npm run evaluate:coach
       - name: Install backup tools for the recovery drill

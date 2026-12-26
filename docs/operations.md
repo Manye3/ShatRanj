@@ -53,3 +53,23 @@ mongorestore --config=/secure/restore.yml --gzip --archive=/secure/release.archi
 5. For an application rollback, stop the candidate before starting the previous immutable release. Reuse the current database only after checking schema compatibility. For a failed restore rehearsal before user traffic resumes, switch the connection back to the untouched original. If new writes were accepted, keep both copies and reconcile them before switching. Repeat the health and game checks.
 
 See the MongoDB reference for [dump options](https://www.mongodb.com/docs/database-tools/mongodump/) and [namespace mapping](https://www.mongodb.com/docs/database-tools/mongorestore/).
+
+## Optional media relay
+
+Calls use Google's STUN service by default. A direct peer connection can disclose network addresses to the other player. A relay may carry encrypted media and see connection metadata. Explain this and the chosen providers to users before enabling public calls.
+
+To support networks that block direct connections, configure a separately operated [coturn REST service](https://github.com/coturn/coturn/blob/master/README.turnserver). Enable shared-secret authentication, match the server and relay clocks, and set both variables in the server's private environment.
+
+- `TURN_URLS` accepts one to four comma-separated TURN URIs. For example, `turn:relay.example.org:3478?transport=udp,turns:relay.example.org:5349?transport=tcp`. Use real hosts with a trusted certificate for TLS.
+- `TURN_SECRET` is a dedicated random secret of at least 32 characters shared only with the relay. Omit both variables for direct connections. Never set these as Vite variables.
+
+The app issues a 30-minute credential to a seated player during a video invitation. Each seat can request one credential per invitation. The browser requests it after local media permission. The server also limits requests per player. The credential remains valid until expiry even if a call ends. Apply quotas and bandwidth limits at the relay, prevent access to internal destinations and monitor usage. Do not store credentials, SDP, ICE messages or device addresses in logs.
+
+Use two consenting test devices on different networks. Verify a direct call, a denied call and a call with direct transport blocked. Confirm a relay candidate pair in the browser's WebRTC diagnostics. Verify two-way media, end the call and check camera shutdown. Keep a failed relay test visible as a deployment limitation. The automated suite checks issuance and synthetic local calls without contacting a relay.
+
+## Release decision
+
+1. Compare the built fingerprint with `EXPECTED_REVISION`. Use one server process, a fresh production dependency install and a disposable replica set for the rehearsal. Run `npm run test:ingress` in the source checkout after building. The loopback fixture exercises forwarding, polling and WebSocket upgrades. It does not certify an external proxy.
+2. Before serving users, run preflight and the probe on the intended HTTPS origin. Check DNS, certificate chain, WebSocket upgrades, alert delivery, access restrictions and restore access. Check a missing asset returns 404. Keep prior hashed chunks available at the edge during an upgrade where possible. An old open tab may need to reload.
+3. Run the [field test](field-test.md) on the intended devices with disposable data. Check provider limits, privacy disclosures, backup retention and ownership of incident response. Record the build, deployment time, previous release and last known good backup.
+4. Stop the rollout if readiness, secure sign-in, rated settlement or rejoin fails. Drain the writer and follow the recovery steps above. Recheck ratings, game count and training state after rollback.

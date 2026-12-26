@@ -81,7 +81,12 @@ test('guest navigation and difficulty filters remain usable at narrow widths', a
   await page.setViewportSize({width:320,height:800});
   await page.goto('/');
   await button(page,'Navigation menu').click();
+  await expect(button(page,'Navigation menu')).toHaveAttribute('aria-expanded','true');
   await page.keyboard.press('Escape');
+  await expect(button(page,'Navigation menu')).toBeFocused();
+  await expect(button(page,'Navigation menu')).toHaveAttribute('aria-expanded','false');
+  await button(page,'Navigation menu').click();
+  await button(page,'Next preview move').click();
   await expect(button(page,'Navigation menu')).toHaveAttribute('aria-expanded','false');
   await page.getByRole('link',{name:'Play vs AI'}).click();
   await button(page,'Club').click();

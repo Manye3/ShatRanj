@@ -17,7 +17,7 @@ export const register = (username: string, password: string) =>
 
 export const logout = () => API.post('/auth/logout', {}).then(r => r.data)
 
-export const getMe = () => API.get<User>('/auth/me').then(r => r.data)
+export const getMe = (signal?: AbortSignal) => API.get<User>('/auth/me', {signal, timeout: 8000}).then(r => r.data)
 
 // ── Users ──
 export const getProfile = (username: string) =>

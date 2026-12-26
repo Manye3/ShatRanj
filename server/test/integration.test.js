@@ -29,7 +29,8 @@ test('replica set: sessions, two-player game, restart, reconnect, rematch and lo
   const db = await database();
   let f;
   t.after(async () => { await f?.close(); await db.close(); });
-  f = await fixture(db.uri);
+  const relay = require('../config/relay')({TURN_URLS:'turns:relay.invalid:5349', TURN_SECRET:'test'.repeat(10)});
+  f = await fixture(db.uri, null, relay);
   assert.equal((await f.api('ready')).status,200);
   const duplicate = await Promise.all([f.register('Twin'),f.register('Twin')]);
   assert.deepEqual(duplicate.map(r=>r.status).sort(),[201,409]);
@@ -60,6 +61,17 @@ test('replica set: sessions, two-player game, restart, reconnect, rematch and lo
   for (const action of ['sendMessage','declineDraw','signal','requestRematch']) {
     assert.equal((await third.sendAction(action,{roomId,round:a.state.round})).ok,false);
   }
+  assert.equal((await b.sendAction('callRelay')).ok,false);
+  await send(a,'signal',{data:{kind:'invite'}});
+  assert.equal((await third.sendAction('callRelay',{roomId,round:a.state.round})).ok,false);
+  assert.equal((await a.sendAction('callRelay')).ok,false);
+  const callee = await send(b,'callRelay');
+  assert.deepEqual(callee.relay.urls,['turns:relay.invalid:5349']);
+  assert.equal((await b.sendAction('callRelay')).ok,false);
+  await send(b,'signal',{data:{kind:'accept'}});
+  assert.notEqual((await send(a,'callRelay')).relay.username,callee.relay.username);
+  await send(a,'signal',{data:{kind:'end'}});
+  assert.equal((await b.sendAction('callRelay')).ok,false);
   const chat = once(b,'chatMessage');
   await send(a,'sendMessage',{ text:'Hello!' });
   assert.equal((await chat)[0].username,'Ada');

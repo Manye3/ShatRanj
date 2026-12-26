@@ -4,8 +4,8 @@ const { start } = require('../server');
 
 const config = { client: 'http://localhost:5173', host: '127.0.0.1', port: 0, secret: randomBytes(32).toString('hex') };
 const password = 'local test account only';
-async function fixture(mongo, provider = null) {
-  const app = await start({ ...config, mongo }, provider);
+async function fixture(mongo, provider = null, relay = null) {
+  const app = await start({ ...config, mongo, relay }, provider);
   const origin = 'http://127.0.0.1:' + app.server.address().port;
   const clients = [];
   async function api(path, body, cookie, headers = {}) {

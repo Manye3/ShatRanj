@@ -15,6 +15,7 @@
     "build": "npm run build --prefix client",
     "test": "node --test server/test/*.test.js",
     "test:e2e": "playwright test",
+    "test:ingress": "playwright test --config=tests/ingress.config.cjs --browser=firefox && playwright test --config=tests/ingress.config.cjs --browser=webkit",
     "evaluate:coach": "node server/evaluation/coach.js",
     "evaluate": "node server/evaluation/run.js",
     "recovery:release": "node server/test/recovery.js --packaged",

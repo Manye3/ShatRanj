@@ -70,6 +70,8 @@ async function start(config = settings(), provider = createProvider(process.env)
   const sample = require('./training/example')();
   app.get('/api/training/example', (_req,res) => res.json(sample));
   app.use('/api/ai', require('./routes/aiRoutes'));
+  // A local guest-only installation has no session to restore.
+  if (!config.mongo) app.get('/api/auth/me', (_req,res) => res.status(401).json({ message: 'Guest mode' }));
   app.use('/api', (_req, res, next) => available() ? next() :
     res.status(503).json({ message: 'Accounts and online matches are offline. Guest bot games are available.' }));
   app.use('/api/auth', require('./routes/authRoutes'));
@@ -92,7 +94,7 @@ async function start(config = settings(), provider = createProvider(process.env)
     await mongoose.disconnect();
     throw err;
   });
-  const rooms = roomManager(io, transactions, available);
+  const rooms = roomManager(io, transactions, available, config.relay);
   setupSockets(io, rooms, app.locals.sessions, available);
   if (config.mongo) {
     await rooms.start();

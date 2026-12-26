@@ -21,6 +21,7 @@ test('no database: guest chess and PGN work, no temporary accounts or ratings', 
   const { api } = app;
   assert.equal((await api('health')).data.rated,false);
   assert.equal((await api('ready')).status,503);
+  assert.equal((await api('auth/me')).status,401);
   assert.equal((await app.register('Player')).status,503);
   const bots = (await api('ai/personalities')).data;
   assert.equal(bots.length,16);

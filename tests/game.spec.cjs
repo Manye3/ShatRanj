@@ -16,15 +16,25 @@ async function move(p, from, to) {
   await p.locator('[data-square="'+to+'"]').click();
 }
 
-test('signed-out invitation, video consent, reload, checkmate, replay and logout', async ({ browser }) => {
+test('signed-out invitation, video consent, reload, checkmate, replay and logout', async ({ browser, browserName, baseURL }) => {
   const a = await browser.newPage(), b = await browser.newPage();
   const errors = [];
   for (const p of [a,b]) {
     p.on('pageerror', error => errors.push(error.message));
-    await p.route('https://**/*', route => new URL(route.request().url()).origin === 'https://localhost:4173' ? route.continue() : route.abort());
-    await p.addInitScript(() => {
-      const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    await p.route('https://**/*', route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+    await p.addInitScript(engine => {
       window.tracks = [];
+      if (engine === 'webkit') {
+        Object.defineProperty(window, 'RTCPeerConnection', { value: undefined });
+        return;
+      }
+      if (engine === 'firefox') {
+        Object.defineProperty(navigator, 'mediaDevices', { value: {
+          getUserMedia: async () => { throw new DOMException('Denied', 'NotAllowedError'); },
+        } });
+        return;
+      }
+      const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia = async options => {
         const stream = await get(options);
         window.tracks.push(...stream.getTracks());
@@ -33,7 +43,7 @@ test('signed-out invitation, video consent, reload, checkmate, replay and logout
       // Exercise local WebRTC only. No remote ICE services or real devices.
       const Peer = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Peer { constructor() { super({iceServers:[]}); } };
-    });
+    }, browserName);
   }
   await a.goto('/login');
   await register(a,'Alice');
@@ -61,15 +71,24 @@ test('signed-out invitation, video consent, reload, checkmate, replay and logout
   await expect(button(b,'Accept call')).toBeVisible();
   for (const p of [a,b]) expect(await p.evaluate(()=>window.tracks.length)).toBe(0);
   await click(b,'Accept call');
-  for (const p of [a,b]) {
-    await expect(p.getByText('Call in progress')).toBeVisible();
-    await expect.poll(()=>p.locator('video').last().evaluate(v=>v.videoWidth)).toBeGreaterThan(0);
-  }
-  await click(a,'Mute'); await click(a,'Camera off');
-  await click(a,'moves');
-  await expect(button(b,'Start Call')).toBeVisible();
-  for (const p of [a,b]) {
-    expect(await p.evaluate(()=>window.tracks.map(t=>t.readyState))).toEqual(['ended','ended']);
+  if (browserName === 'chromium') {
+    for (const p of [a,b]) {
+      await expect(p.getByText('Call in progress')).toBeVisible();
+      await expect.poll(()=>p.locator('video').last().evaluate(v=>v.videoWidth)).toBeGreaterThan(0);
+    }
+    await click(a,'Mute'); await click(a,'Camera off');
+    await click(a,'moves');
+    await expect(button(b,'Start Call')).toBeVisible();
+    for (const p of [a,b]) {
+      expect(await p.evaluate(()=>window.tracks.map(t=>t.readyState))).toEqual(['ended','ended']);
+    }
+  } else {
+    const warning = b.getByText(browserName === 'firefox' ? /Check camera and microphone permissions/ : /Video calls are unavailable/);
+    await expect(warning).toBeVisible();
+    await expect(button(a,'Start Call')).toBeVisible();
+    await expect(warning).toBeVisible();
+    for (const p of [a,b]) expect(await p.evaluate(()=>window.tracks.length)).toBe(0);
+    await click(a,'moves');
   }
   await click(b,'moves');
   await move(a,'f2','f3');
@@ -185,7 +204,7 @@ test('cancel a room, sign back in, play by keyboard, underpromote and agree a dr
   await a.close();await b.close();
 });
 
-test('secure match to personal lesson, wrong move, hint, solve, variation and account progress', async ({browser})=>{
+test('secure match to personal lesson, wrong move, hint, solve, variation and account progress', async ({browser,baseURL})=>{
   const a = await browser.newPage(), b = await browser.newPage();
   const sockets = [], errors = [];
   for (const page of [a,b]) {
@@ -246,7 +265,7 @@ test('secure match to personal lesson, wrong move, hint, solve, variation and ac
   await expect(a.getByText(/First game with full analysis/)).toBeVisible();
   await a.goto(replay);
   await expect(a.getByRole('heading',{name:'4.a3',exact:true})).toBeVisible();
-  expect(sockets.filter(url=>url.startsWith('wss://localhost:4173/')).length).toBeGreaterThanOrEqual(2);
+  expect(sockets.filter(url=>url.startsWith(baseURL.replace('https:', 'wss:')+'/')).length).toBeGreaterThanOrEqual(2);
   expect(errors).toEqual([]);
   await a.close(); await b.close();
 });

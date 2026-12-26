@@ -34,6 +34,8 @@ body {
   .action.primary { @apply bg-gold-light border-gold-light text-stone-950 hover:bg-[#f1d498]; }
 }
 :focus-visible { outline: 3px solid #f1c675 !important; outline-offset: 3px; }
+main:focus-visible { outline: none !important; }
+:where(button, a, input, summary) { scroll-margin-top: 5rem; }
 button:disabled { cursor: not-allowed; opacity: .55; }
 ::selection { background: #795419; color: white; }
 input::placeholder, textarea::placeholder { color: #aea9a0 !important; }

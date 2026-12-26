@@ -4,6 +4,11 @@
 
 ## New in this candidate
 
+- A [one-minute walkthrough](walkthrough.md) covers replay, tactics and the progress sample. The home page links to the sample and a skip link bypasses the navigation.
+- During an account outage, a retry preserves the current invitation or private progress URL. A confirmed guest session can still see the sample.
+- The local proxy rehearsal repeats browser workflows over HTTPS and WSS in Firefox and WebKit. A dropped socket test reconnects mid-game without reloading. Test media includes permission denial and an unsupported browser.
+- Optional [TURN credentials](operations.md#optional-media-relay) support calls behind restrictive networks. Use the [field test](field-test.md) to check actual devices and networks.
+
 - A [progress dashboard](progress.md) compares real-game choices with practice results. Guests see a labeled fictional sample. Existing studies can acquire the new measurements without losing attempts.
 - Board explanations cover both the engine and played lines. The puzzle coach can ask a model to select a question. Server-computed facts supply every answer. Review commentary remains optional and advisory.
 - A release packager, preflight, HTTPS monitor and optional previous-build rollback extend the deployment rehearsal. Production startup requires direct TLS or an explicitly trusted proxy IP. Check [configuration](operations.md) before upgrading.
@@ -34,6 +39,7 @@ Run these commands from a fresh installation with the [test prerequisites](../RE
 
 ```sh
 npm run verify
+npm run test:ingress
 npm run evaluate
 npm run evaluate:coach
 npm run recovery

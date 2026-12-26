@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ChevronLeft, ChevronRight, Swords, Play, BookOpen } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight, Swords, Play, BookOpen, ChartNoAxesColumn } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
 import StudyBoard from '@/components/game/StudyBoard'
 import { buildInfo } from '@/lib/api'
 import positions from '@/lib/demoPositions.json'
 
 export default function Home() {
+  const { user, loading, unavailable } = useAuth()
   const [ply, setPly] = useState(9)
   const [revision, setRevision] = useState('')
   useEffect(() => { buildInfo().then(setRevision).catch(() => {}) }, [])
@@ -19,7 +21,7 @@ export default function Home() {
             Play a game.<br/><em className="text-gold-light">Learn a move.</em>
           </h1>
           <p className="mt-6 max-w-md text-base md:text-lg leading-relaxed text-stone-300">
-            Practice against 16 computer opponents, challenge a friend, or replay a game one move at a time.
+            Play a friend or practice against 16 bots. Turn missed chances from your online games into puzzles and track what you remember.
           </p>
           <div className="flex flex-wrap gap-3 mt-8">
             <Link className="action primary" to="/play-ai"><Play size={16} fill="currentColor"/>Play vs AI</Link>
@@ -32,6 +34,9 @@ export default function Home() {
           <Link className="mt-4 flex items-center gap-3 text-gold-light" to="/training">
             <span className="text-xl" aria-hidden="true">♞</span> Try a training puzzle <ArrowRight size={17}/>
           </Link>
+          {!loading && !unavailable && <Link className="mt-4 flex items-center gap-3 text-gold-light" to="/progress">
+            <ChartNoAxesColumn size={19}/> {user ? 'View your progress' : 'Explore sample progress'} <ArrowRight size={17}/>
+          </Link>}
           {revision && <p className="mt-6 text-xs text-stone-400 font-mono">Build {revision}</p>}
         </section>
         <section aria-label="Interactive game preview" className="max-w-[500px] w-full mx-auto">

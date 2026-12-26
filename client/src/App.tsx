@@ -1,5 +1,6 @@
-import { Component, lazy, Suspense, type ReactNode } from 'react'
-import { Routes, Route } from 'react-router-dom'
+import { Component, lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
+import { useAuth } from './context/AuthContext'
+import { Link, Routes, Route, useLocation } from 'react-router-dom'
 import Navbar from './components/layout/Navbar'
 import Home from './pages/Home'
 import Login from './pages/Login'
@@ -26,12 +27,39 @@ class PageBoundary extends Component<{children:ReactNode}> {
   }
 }
 
+const titles: Record<string, string> = {
+  login: 'Sign in', lobby: 'Play online', game: 'Live game', 'play-ai': 'Practice',
+  progress: 'Progress', training: 'Training', review: 'Game review', profile: 'Player profile',
+}
+
 export default function App() {
+  const { unavailable, retry } = useAuth()
+  const { pathname } = useLocation()
+  const main = useRef<HTMLElement>(null)
+  const previous = useRef(pathname)
+  const section = pathname.split('/')[1].toLowerCase()
+  const needsSession = ['login', 'lobby', 'game', 'training', 'progress'].includes(section)
+  useEffect(() => {
+    document.title = section ? (titles[section] || 'Page unavailable') + ' · ShatRanj' : 'ShatRanj · Play, review and train'
+    if (previous.current !== pathname) {
+      previous.current = pathname
+      window.scrollTo(0, 0)
+      main.current?.focus({preventScroll:true})
+    }
+  }, [pathname, section])
   return (
     <div className="min-h-screen bg-dark-bg">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:z-[60] focus:top-3 focus:left-3 focus:p-3 focus:bg-dark-bg">Skip to content</a>
       <Navbar />
-      <main className="pt-16">
-        <PageBoundary>
+      <main id="main" ref={main} tabIndex={-1} className="pt-16">
+        {unavailable && <section role="alert" className="mx-auto max-w-3xl px-5 py-6 space-y-3">
+          <p>We couldn’t check your account. Check your connection and try again.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <button className="action primary" onClick={retry}>Retry sign-in check</button>
+            {needsSession && <Link className="text-gold-light" to="/play-ai">Practice as a guest</Link>}
+          </div>
+        </section>}
+        {!(unavailable && needsSession) && <PageBoundary key={pathname}>
         <Suspense fallback={<p className="p-8 text-center" role="status">Loading…</p>}>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -46,7 +74,7 @@ export default function App() {
           <Route path="*" element={<div className="p-8 text-center">Page unavailable. <a href="/" className="text-gold">Return home</a></div>} />
         </Routes>
         </Suspense>
-        </PageBoundary>
+        </PageBoundary>}
       </main>
       <Toaster
         position="top-right"

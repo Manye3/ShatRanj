@@ -6,7 +6,7 @@ Play a timed chess match, review the moves, then practice a tactic you missed. S
 
 **Try it in a minute.** After [local setup](#try-it-locally), open [Training](http://localhost:5173/training) without an account. Find the mate, compare the two lines, then explore [Game review](http://localhost:5173/review). Open [sample progress](http://localhost:5173/progress) to compare fictional games by tactic. For a personal lesson, follow the [two-player walkthrough](docs/training.md).
 
-[How a game works](#how-a-game-works) · [Verification](#verification) · [Deploy and recover](docs/operations.md) · [Release notes](docs/release.md)
+[One-minute walkthrough](docs/walkthrough.md) · [How a game works](#how-a-game-works) · [Verification](#verification) · [Deploy and recover](docs/operations.md) · [Release notes](docs/release.md)
 
 ## Try it locally
 
@@ -81,15 +81,17 @@ Enabling an external provider can send bot chat, board context, selected move ev
 
 ## Verification
 
-Install a MongoDB 8 `mongod` binary on PATH or set `MONGOD_BIN` to its absolute path. Tests launch disposable databases on loopback and clean up their own data directories. They use isolated test credentials, stubbed provider responses and synthetic media. Install OpenSSL on PATH, leave port 4173 available and leave VITE_SERVER_URL unset for browser tests. The test server serves the production build over HTTPS with a disposable local certificate.
+Install a MongoDB 8 `mongod` binary on PATH or set `MONGOD_BIN` to its absolute path. Tests launch disposable databases on loopback and clean up their own data directories. They use isolated test credentials, stubbed provider responses and synthetic media. Install OpenSSL on PATH, leave ports 4173 and 4175 available and leave VITE_SERVER_URL unset for browser tests. The test server serves the production build over HTTPS with a disposable local certificate.
 
 ```sh
-npx playwright install chromium --only-shell
+npx playwright install chromium firefox webkit --only-shell
 npm run verify
+npm run test:ingress
 npm run benchmark
 ```
 
 - `npm run verify` runs lint, frontend type checks, Node tests, a production build and Chromium scenarios. The [workflow](.github/workflows/ci.yml) also checks dependency advisories.
+- `npm run test:ingress` repeats the browser suite in Firefox and WebKit through a loopback HTTPS proxy with real WebSocket upgrades. Use a built site. Chromium uses synthetic video. Firefox simulates denied media and WebKit simulates an unsupported browser. See [field testing](docs/field-test.md) for usability and physical-device checks.
 - `npm run recovery` runs the [recovery drill](docs/operations.md) after a build. It also needs mongodump and mongorestore on PATH.
 - `npm run benchmark` drives 25 pairs through 12 plies each, then repeats with a concurrent depth-four search. It checks receiver positions, persisted games, counters and index plans. Add `-- --training` to scan a finished game during the rematch. The latency vector reports median, p95, p99 and maximum in milliseconds. Timings are local process measurements and depend on hardware and background load.
 - [Game rules](server/game/match.js), [room lifecycle](server/game/rooms.js), [persistence](server/game/storage.js), [integration tests](server/test/integration.test.js) and [browser flows](tests/game.spec.cjs) cover the main design decisions.
@@ -111,4 +113,4 @@ The [separate evaluation set](server/evaluation/holdout.json) contains six legal
 
 Build with `npm run build` and serve one instance with `npm start`, `SERVE_CLIENT=true`, production configuration, HTTPS and a MongoDB replica set. Leave `VITE_SERVER_URL` unset for same-origin deployment. Use `npm run package:release` to prepare a versioned runtime directory. Production requires direct TLS files or an explicitly trusted ingress IP. The [operator guide](docs/operations.md) covers health, authenticated metrics, certificate handling, backup, restore and rollback. Browser-only practice works with no database. Guest coaching and the opponent list still use the API.
 
-One process owns the live rooms and analysis queue. Multiple replicas require coordinated room ownership, revocation, limits and signalling. WebRTC currently uses STUN. Restrictive networks may need a TURN relay.
+One process owns the live rooms and analysis queue. Multiple replicas require coordinated room ownership, revocation, limits and signalling. Calls use STUN by default. For restrictive networks, configure the [optional TURN relay](docs/operations.md#optional-media-relay) with short-lived credentials.

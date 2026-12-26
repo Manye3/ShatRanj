@@ -3,6 +3,7 @@ const { RuleError, requireRule } = require('../game/match');
 
 function setupSockets(io, rooms, sessions, available) {
   const roomLimit = bucket(8, 60000);
+  const relayLimit = bucket(6, 60000);
   const chatLimit = bucket(8, 5000);
   io.use(async (socket, next) => {
     if (!available()) return next(Error('Rated play is unavailable'));
@@ -33,6 +34,7 @@ function setupSockets(io, rooms, sessions, available) {
           requireRule(socket.connected && available() && Date.now() < player.expires, 'Session unavailable');
           requireRule(payload && typeof payload === 'object' && !Array.isArray(payload), 'Invalid event');
           if (name === 'createRoom') requireRule(roomLimit(player.id), 'Too many rooms');
+          if (name === 'callRelay') requireRule(relayLimit(player.id), 'Please wait before calling again');
           if (name === 'sendMessage') requireRule(chatLimit(player.id), 'Please slow down');
           const result = await handler(payload);
           reply({ ok: true, ...result });
@@ -50,7 +52,7 @@ function setupSockets(io, rooms, sessions, available) {
     });
     on('joinRoom', data => rooms.join(socket, data.roomId));
     on('leaveRoom', data => data.roomId === socket.data.roomId && rooms.leave(socket, true));
-    for (const action of ['makeMove','resign','offerDraw','withdrawDraw','acceptDraw','declineDraw','requestRematch','signal','sendMessage']) {
+    for (const action of ['makeMove','resign','offerDraw','withdrawDraw','acceptDraw','declineDraw','requestRematch','signal','callRelay','sendMessage']) {
       on(action, data => rooms.action(socket, action, data));
     }
     socket.on('disconnect', () => {
