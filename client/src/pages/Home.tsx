@@ -1,11 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, ChevronLeft, ChevronRight, Swords, Play, BookOpen } from 'lucide-react'
 import StudyBoard from '@/components/game/StudyBoard'
+import { buildInfo } from '@/lib/api'
 import positions from '@/lib/demoPositions.json'
 
 export default function Home() {
   const [ply, setPly] = useState(9)
+  const [revision, setRevision] = useState('')
+  useEffect(() => { buildInfo().then(setRevision).catch(() => {}) }, [])
   const move = positions[ply - 1]
   return (
     <div className="welcome">
@@ -26,6 +29,10 @@ export default function Home() {
           <Link className="mt-8 border-t border-white/15 flex items-center gap-3 pt-6 text-gold-light group max-w-sm" to="/review">
             <BookOpen size={19}/> Review a game or import PGN <ArrowRight className="group-hover:translate-x-1 transition-transform" size={17}/>
           </Link>
+          <Link className="mt-4 flex items-center gap-3 text-gold-light" to="/training">
+            <span className="text-xl" aria-hidden="true">♞</span> Try a training puzzle <ArrowRight size={17}/>
+          </Link>
+          {revision && <p className="mt-6 text-xs text-stone-400 font-mono">Build {revision}</p>}
         </section>
         <section aria-label="Interactive game preview" className="max-w-[500px] w-full mx-auto">
           <div className="flex justify-between items-center mb-3">

@@ -7,6 +7,7 @@ import Lobby from './pages/Lobby'
 const GamePage = lazy(() => import('./pages/GamePage'))
 const PlayAI = lazy(() => import('./pages/PlayAI'))
 const Review = lazy(() => import('./pages/Review'))
+const Training = lazy(() => import('./pages/Training'))
 const Profile = lazy(() => import('./pages/Profile'))
 import { Toaster } from 'sonner'
 
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="/lobby" element={<Lobby />} />
           <Route path="/game/:roomId" element={<GamePage />} />
           <Route path="/play-ai" element={<PlayAI />} />
+          <Route path="/training" element={<Training />} />
           <Route path="/review/:gameId?" element={<Review />} />
           <Route path="/profile/:username" element={<Profile />} />
           <Route path="*" element={<div className="p-8 text-center">Page unavailable. <a href="/" className="text-gold">Return home</a></div>} />

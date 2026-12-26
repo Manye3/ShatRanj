@@ -79,6 +79,7 @@ export default function GameOverModal({ round, data, playerColor, onRematch, onB
             )}
           </button>
           <Link className="action" to={'/review/' + round}>Review game</Link>
+          <Link className="action text-gold-light" to="/training">Train from my games</Link>
           <button
             onClick={onBackToLobby}
             className="flex items-center justify-center gap-2 px-4 py-2 border border-dark-border text-gray-400 hover:text-white rounded-lg transition-colors"

@@ -1,9 +1,9 @@
+import { serverOrigin } from './origin'
 import axios from 'axios'
 import { User, GameRecord, GameSummary } from '@/types'
 
-const SERVER = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000'
 const API = axios.create({
-  baseURL: `${SERVER}/api`,
+  baseURL: `${serverOrigin}/api`,
   withCredentials: true,
   timeout: 17000,
 })
@@ -53,3 +53,27 @@ export const getPersonalityChat = (personalityId: string, gameContext: {
 // ── AI Coach (RAG) ──
 export const explainMove = (pgn: string, moveIndex: number, useAgent = false, signal?: AbortSignal, question = '') =>
   API.post<{ analysis: string; fact: string; moveIndex: number; fen: string; references?: {id:string; title:string; content:string}[]; mode: string; model?: string; reason?: string; retrieval?: string; sources?: string[]; tools?: string[] }>(`/ai/coach/explain${useAgent ? '?agent=true' : ''}`, { pgn, moveIndex, question }, {signal}).then(r => r.data)
+
+export const buildInfo = () => API.get<{revision:string}>('/health').then(r => r.data.revision)
+export type Card = {
+  id:string; fen:string; color:'w'|'b'; turn:number; mate:boolean; opponent:string
+  version:number; misses:number; hint:string|null; sessions:number
+}
+type Score = {unit:'cp'|'mate'; value:number}
+type Performance = {clean:number; total:number}
+export type Lesson = {
+  id:string; game?:string; outcome:'clean'|'assisted'|'revealed'; fact:string; line:string[]
+  original:string[]; due?:string; theme:string; engine?:string; scanNodes?:number; confirmNodes?:number
+  perspective:string; best?:Score; played?:Score
+}
+export type Dashboard = {
+  scanned:number; remaining:number; status:'running'|'failed'|'idle'; due:number; upcoming:string|null
+  card:Card|null; progress:{recent:Performance; previous:Performance; focus:{theme:string; count:number}|null}
+}
+export const dashboard = () => API.get<Dashboard>('/training').then(r => r.data)
+export const scanGames = () => API.post('/training/scan', {})
+export const attempt = (card:Card, action:string, move?:string) =>
+  API.post<{card:Card; lesson?:never}|{card?:never; lesson:Lesson}>('/training/'+card.id+'/attempt',
+    {version:card.version, action, move}).then(r => r.data)
+export const explainPuzzle = (id:string) =>
+  API.post<{mode:string; analysis:string}>('/training/'+id+'/explain', {}).then(r => r.data)

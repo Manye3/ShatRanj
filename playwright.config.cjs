@@ -10,7 +10,8 @@ module.exports = defineConfig({
   use: {
     actionTimeout: 8000,
     navigationTimeout: 15000,
-    baseURL: 'http://localhost:4173',
+    baseURL: 'https://localhost:4173',
+    ignoreHTTPSErrors: true, // Ephemeral self-signed certificate in tests/site.cjs
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'] },

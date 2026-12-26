@@ -1,0 +1,39 @@
+# Operating ShatRanj
+
+## Release one instance
+
+One Node.js process owns the live rooms. Use Node 24, OpenSSL for local tests and a MongoDB 8 replica set. Keep the repository layout so both packages can load `shared/`. The service can serve the compiled site, REST endpoints and Socket.IO from the same HTTPS origin.
+
+1. In a fresh release directory run `npm ci`, `npm run setup` and `npm run build`. Leave `VITE_SERVER_URL` empty. Use `npm run verify` in CI before release. Build once and keep that release directory immutable.
+2. Supply configuration to the **server process** with a secret manager or a restricted environment file outside the release. The root start command reads the process environment and a root `.env` if present. The development command inside `server/` looks there instead. Never use `VITE_` for secrets.
+3. Set `NODE_ENV=production`, `SERVE_CLIENT=true`, `CLIENT_URL=https://your-host` with the exact public port if nonstandard, `PORT`, `HOST`, a stable random `JWT_SECRET` and an authenticated replica-set `MONGO_URI` with a dedicated database. Grant the application the permissions it needs for application data, transactions and indexes. Keep the database off the public network.
+4. For direct TLS supply both `TLS_CERT_FILE` (full certificate chain) and `TLS_KEY_FILE`. Use paths outside the release and restrict key access. Renew before expiry and restart to load the new files. For TLS at an ingress, leave both unset, bind to a private interface and block direct external access. Forward WebSocket upgrades and Socket.IO polling. The app uses the connection address for IP limits. Use direct TLS or configure and test a trusted proxy boundary before serving many users behind one proxy. Never trust arbitrary forwarded addresses.
+5. Set a separate random `METRICS_TOKEN` of at least 32 characters. Configure process supervision to run `npm start` from the project root. Forward termination signals to Node. Do not run two owners or enable clustered workers. Size memory for the Node process, the search worker and one Stockfish child. For a small host, measure this with representative games before increasing concurrency.
+
+### Check before admitting players
+
+- Request `/api/health` for liveness, uptime, content revision and rated availability. Check `/api/ready` for a 200 response. It returns 503 if the rated service is disconnected or draining. Readiness checks connection state. Exercise an actual match to verify the transaction path.
+- Match the 16-character build identifier on the home page with the API, server startup and metrics. It hashes application server files, the backend dependency lock, shared code and built client files. It is independent of Git history. Record the release directory, Git revision if committed, package versions, time, fingerprint and backup identifier.
+- Check `/training` and a direct `/review` load. Missing asset and API paths must give 404. Confirm an invite in separate browser profiles, a WSS connection, an acknowledged move, reconnect, resignation and saved history. Check microphone and camera permissions separately from synthetic CI media.
+- Scrape `GET /api/metrics` from a private monitor using an Authorization header with the Bearer scheme. Omit this credential from logs. Without a configured token no metrics route is registered. Inspect the room phases, reconnect count, outstanding writes, checkpoint and settlement failures, coaching use, training queue, failures, open sockets, process RSS and HTTP 5xx counts. Counters reset on restart. RSS excludes child processes.
+- Alert on repeated failures of readiness, any increasing persistence failure count, stuck settlements, training failures or sustained queue growth. Record certificate expiry and backup age separately. Run an external uptime probe and confirm notification delivery before opening the service. This repository does not provision hosted monitors.
+
+## Recovery and rollback
+
+Run `npm run recovery` after building. It needs `mongod`, `mongodump`, `mongorestore` and OpenSSL. Set `MONGOD_BIN` for a nonstandard database server path. It generates a private temporary certificate, starts a disposable replica set, boots a production server process, registers two synthetic players, finishes a match over WSS, analyzes it, solves a puzzle, restarts, backs up, restores and switches back. It never accepts a target database URL.
+
+For a real release, prefer managed encrypted snapshots and point-in-time recovery. Set a recovery point target and retention period with the operator. For a small scheduled maintenance window the offline alternative is as follows.
+
+1. Stop new traffic. Allow rated games and settlement retries to finish. Check for zero active and settling rooms. Shut down the sole writer gracefully. Clocks and disconnect deadlines continue across downtime. A backup of a live match could settle it on restart.
+2. Use the MongoDB tools on a trusted host with restricted configuration files for credentials. Back up the dedicated application database with the writer stopped. Exclude `sessions` to force a fresh sign-in after restore. Hold the archive in encrypted storage with limited retention. It contains password hashes, games and private training history. Verify an independent copy and its checksum.
+3. Restore into a **new, empty database** of a compatible version. Never restore over a live target. The example assumes the source database is named `shatranj` and the destination connection is scoped to the target cluster. Replace both config paths and the archive path. The archive path must be unused.
+
+```sh
+mongodump --config=/secure/backup.yml --db=shatranj --excludeCollection=sessions --gzip --archive=/secure/release.archive
+mongorestore --config=/secure/restore.yml --gzip --archive=/secure/release.archive --nsInclude='shatranj.*' --nsFrom='shatranj.*' --nsTo='shatranj_recovered.*' --stopOnError
+```
+
+4. Point the candidate release at the restored database with traffic disabled. Check indexes, readiness, expected record counts, a synthetic login, ratings, history, PGN and scheduled practice. Verify that a cookie issued before the restore fails. Record elapsed time and any missing writes. Cut traffic over only after validation.
+5. For an application rollback, stop the candidate before starting the previous immutable release. Reuse the current database only after checking schema compatibility. For a failed restore rehearsal before user traffic resumes, switch the connection back to the untouched original. If new writes were accepted, keep both copies and reconcile them before switching. Repeat the health and game checks.
+
+See the MongoDB reference for [dump options](https://www.mongodb.com/docs/database-tools/mongodump/) and [namespace mapping](https://www.mongodb.com/docs/database-tools/mongorestore/).

@@ -1,6 +1,12 @@
 # ShatRanj
 
-Play a timed game against a friend or practice against a browser-based chess engine. A completed online game includes a rating change, a downloadable PGN and move-by-move analysis.
+Play a timed chess match, review the moves, then practice a tactic you missed. ShatRanj turns completed online games into private puzzles and schedules another attempt based on how much help you needed.
+
+![Training board comparing a missed mate with the move played](docs/training.png)
+
+**Try it in a minute.** After [local setup](#try-it-locally), open [Training](http://localhost:5173/training) without an account. Find the mate, compare the two lines, then explore [Game review](http://localhost:5173/review). For a personal lesson, follow the [two-player walkthrough](docs/training.md).
+
+[How a game works](#how-a-game-works) · [Verification](#verification) · [Deploy and recover](docs/operations.md) · [Release notes](docs/release.md)
 
 ## Try it locally
 
@@ -26,6 +32,10 @@ Open [Game review](http://localhost:5173/review) to explore Légal’s mate. Ste
 
 You can import a single PGN of up to 32 KB by file or paste. A worker parses the main line in the browser. The coach receives a rebuilt main line with the starting position and no player metadata or original comments. Review links for rated games use `/review/<game-id>`. Guest practice games can be exported when complete. Keep the downloaded PGN to revisit a practice game.
 
+### Train from your games
+
+Choose **Training → Analyze my games** after a rated game. Stockfish scans up to three games per request for missed mates and clear improvements. Try a move, ask for a hint or reveal the solution. Review the moves on the board and return to the original game at the relevant ply. Each player's practice attempts are private. The [selection rules](docs/training.md) explain search budgets, scoring, alternative mates, retries, model access and limits.
+
 ### Play a rated game
 
 1. Start MongoDB 8 locally. Use a replica set for transactional results. Standalone MongoDB is supported for development.
@@ -49,7 +59,7 @@ Usernames are case-sensitive. Online usernames, ratings, records and game histor
 | Chess.js | Validate moves and reconstruct positions. The server appends SAN during play and writes complete PGN headers and a result at the end. |
 | MongoDB and Mongoose | Store account and session records, the latest room snapshot and completed games. Index both sides of player history and ranking order. |
 | WebRTC | Send media between players. Both players open Video and consent before the call starts. Socket.IO carries signalling. |
-| Workers | Keep minimax search off the browser UI thread and move API search and PGN parsing off the server event loop. |
+| Workers | Keep minimax search off the browser UI thread and move API search and PGN parsing off the server event loop. A separate process runs Stockfish for postgame lessons. |
 
 The server serializes changes per room. It saves a snapshot before acknowledging a move. Independent active turns arriving in the same event-loop iteration can share one journaled majority write, capped at 64 rooms. An ambiguous or incomplete group result retries each room independently with the same snapshot. Final settlements stay in their own transactions. Clients receive the last move, position and revision, with the complete history sent on join or recovery. A game uses 1+0, 3+2 or 10+0. Clocks run during a disconnect. The earliest of flag fall and the 15-second grace deadline determines the outcome. Waiting rooms expire after 10 minutes. Finished rooms are available for rematches for 5 minutes. A rematch switches colors and gets a new round ID.
 
@@ -65,7 +75,7 @@ Enabling an external provider can send bot chat, board context, selected move ev
 
 ## Verification
 
-Install a MongoDB 8 `mongod` binary on PATH or set `MONGOD_BIN` to its absolute path. Tests launch disposable databases on loopback and clean up their own data directories. They use isolated test credentials, stubbed provider responses and synthetic media. Keep ports 4000 and 4173 available and use the default client API URL for browser tests.
+Install a MongoDB 8 `mongod` binary on PATH or set `MONGOD_BIN` to its absolute path. Tests launch disposable databases on loopback and clean up their own data directories. They use isolated test credentials, stubbed provider responses and synthetic media. Install OpenSSL on PATH, leave port 4173 available and leave VITE_SERVER_URL unset for browser tests. The test server serves the production build over HTTPS with a disposable local certificate.
 
 ```sh
 npx playwright install chromium --only-shell
@@ -74,7 +84,8 @@ npm run benchmark
 ```
 
 - `npm run verify` runs lint, frontend type checks, Node tests, a production build and Chromium scenarios. The [workflow](.github/workflows/ci.yml) also checks dependency advisories.
-- `npm run benchmark` drives 25 pairs through 12 plies each, then repeats with a concurrent depth-four search. It checks receiver positions, persisted games, counters and index plans. The latency vector reports median, p95, p99 and maximum in milliseconds. Timings are local process measurements and depend on hardware and background load.
+- `npm run recovery` runs the [recovery drill](docs/operations.md) after a build. It also needs mongodump and mongorestore on PATH.
+- `npm run benchmark` drives 25 pairs through 12 plies each, then repeats with a concurrent depth-four search. It checks receiver positions, persisted games, counters and index plans. Add `-- --training` to scan a finished game during the rematch. The latency vector reports median, p95, p99 and maximum in milliseconds. Timings are local process measurements and depend on hardware and background load.
 - [Game rules](server/game/match.js), [room lifecycle](server/game/rooms.js), [persistence](server/game/storage.js), [integration tests](server/test/integration.test.js) and [browser flows](tests/game.spec.cjs) cover the main design decisions.
 
 ### Evaluate coaching
@@ -90,6 +101,6 @@ The [separate evaluation set](server/evaluation/holdout.json) contains six legal
 
 ## Hosting boundaries
 
-Deploy the client and server together. Include the repository's `shared/` directory with the API and the client build context. It contains the typed search engine and public opponent catalog. Use a single API process with one owner per room. Multiple API replicas require shared room ownership, session revocation, limits and signalling coordination. Configure `NODE_ENV=production`, `MONGO_URI` for a replica set, a stable secret and an exact HTTPS `CLIENT_URL` without a trailing slash. Build the frontend with `VITE_SERVER_URL` set to the public API origin. Keep the frontend and API on the same site for the session cookie. Support WebSocket upgrades and route client deep links to `index.html`.
+Build with `npm run build` and serve one instance with `npm start`, `SERVE_CLIENT=true`, production configuration, HTTPS and a MongoDB replica set. Leave `VITE_SERVER_URL` unset for same-origin deployment. The [operator guide](docs/operations.md) covers health, authenticated metrics, certificate handling, backup, restore and rollback. Browser-only practice works with no database. Guest coaching and the opponent list still use the API.
 
-Configure a trusted network boundary and address handling before using a proxy, since request limits use the client address seen by Express. Provide backups, monitoring and tested failover before public rated use. The video path uses STUN and can fail on restrictive networks without a TURN relay. A running game is owned by one process, so avoid overlapping deployments.
+One process owns the live rooms and analysis queue. Multiple replicas require coordinated room ownership, revocation, limits and signalling. WebRTC currently uses STUN. Restrictive networks may need a TURN relay.

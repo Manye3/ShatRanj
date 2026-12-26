@@ -8,7 +8,7 @@ export default function Login() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const room = params.get('room') || ''
-  const destination = /^[a-f0-9]{8,16}$/.test(room) ? '/game/' + room : '/lobby'
+  const destination = /^[a-f0-9]{8,16}$/.test(room) ? '/game/' + room : params.get('next') === 'training' ? '/training' : '/lobby'
   const [tab, setTab] = useState<'login' | 'register'>('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')

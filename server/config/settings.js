@@ -1,3 +1,4 @@
+const { readFileSync } = require('node:fs');
 const { randomBytes } = require('node:crypto');
 
 function settings(env = process.env) {
@@ -15,7 +16,14 @@ function settings(env = process.env) {
       /your-super-secret|change[-_ ]?me|example|placeholder/i.test(secret))) {
     throw Error('Set JWT_SECRET to a randomly generated secret of at least 32 bytes');
   }
+  if (!!env.TLS_KEY_FILE !== !!env.TLS_CERT_FILE) throw Error('Both TLS files are required');
+  const tls = env.TLS_KEY_FILE && { key: readFileSync(env.TLS_KEY_FILE), cert: readFileSync(env.TLS_CERT_FILE) };
+  if (tls && origin.protocol !== 'https:') throw Error('Use an HTTPS client with TLS');
+  const metricsToken = env.METRICS_TOKEN?.trim();
+  if (metricsToken && (metricsToken.length < 32 || metricsToken === secret))
+    throw Error('Use a separate monitoring token of at least 32 characters');
   return {
+    tls, metricsToken, serveClient: env.SERVE_CLIENT === 'true',
     client, production, mongo, port, secret: secret || randomBytes(32).toString('hex'),
     host: env.HOST || (production ? '0.0.0.0' : '127.0.0.1'),
   };

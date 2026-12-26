@@ -96,6 +96,19 @@ function aiService(provider) {
     }, local);
     res.json({ ...reply, fact:move.fact, moveIndex, label: move.label, fen: move.after, evaluation });
   }
-  return { chat, explain };
+  async function lesson(puzzle, fallback) {
+    return generate(async signal => {
+      const answer = await provider.chat([
+        { role: 'system', content: 'Explain the tactical idea in this verified chess line in one short sentence. Use plain words only. Omit moves, square names, numbers, evaluations and alternative lines.' },
+        { role: 'user', content: JSON.stringify({ fen: puzzle.fen, line: puzzle.line, theme: puzzle.theme }) },
+      ], signal);
+      if (!/^[a-z ,.!?’'–-]{8,240}$/i.test(answer)) {
+        throw Object.assign(Error('Unexpected commentary'), { code: 'UNVERIFIED_COMMENTARY' });
+      }
+      return { analysis: answer, mode: 'live' };
+    }, { mode: 'local', analysis: fallback });
+  }
+
+  return { chat, explain, lesson };
 }
 module.exports = { suggestMove, getPersonalities, aiService };

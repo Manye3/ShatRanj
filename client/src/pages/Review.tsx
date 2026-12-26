@@ -46,6 +46,6 @@ export default function Review() {
     {error && <p role="alert">{error} {gameId && <button className="action" onClick={() => setRetry(n=>n+1)}>Retry</button>}</p>}
     {gameId && !text ? !error && <p role="status">Loading game…</p> :
       <ReplayPanel key={text || 'demo'} pgn={text || demoPgn} title={text ? undefined : 'Légal’s mate'}
-        initial={!text && Number.isSafeInteger(initial) && initial > 0 ? initial : 1}/>}
+        initial={(!!gameId || !text) && Number.isSafeInteger(initial) && initial > 0 ? initial : 1}/>}
   </div>
 }

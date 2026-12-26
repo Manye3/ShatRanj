@@ -23,12 +23,15 @@ async function run() {
     app = await fixture(db.uri);
     const pairs = [];
     const clients = [];
+    let trainee;
+    const withTraining = process.argv.includes('--training');
     // Seed accounts outside the timed interval. Exercise the real session and socket handshake.
     const sessions = makeSessions(config);
     for (let i=0; i<50; i++) {
       const player = await User.create({ username:'Player'+i, passwordHash:password });
       let cookie;
       await sessions.create({ cookies:{} }, { cookie(name,value) { cookie=name+'='+value; } }, player);
+      if (!i) trainee = cookie;
       clients.push(await app.connect(cookie));
     }
     for (let i=0;i<50;i+=2) {
@@ -50,6 +53,8 @@ async function run() {
         searching = false;
         assert.equal(result.status,200);
       };
+      const scan = mixed && withTraining;
+      if (scan) assert.equal((await app.api('training/scan', {}, trainee)).status,202);
       const work = mixed ? search() : null;
       const health = async () => {
         while (searching) {
@@ -86,11 +91,22 @@ async function run() {
       times.sort((a,b)=>a-b);
       probes.sort((a,b)=>a-b);
       console.log(JSON.stringify({
-        mixed, n:times.length, ms:[.5,.95,.99,1].map(p=>percentile(times,p)),
+        mixed, scan, n:times.length, ms:[.5,.95,.99,1].map(p=>percentile(times,p)),
         loopP95Ms: Number((loop.percentile(95)/1e6).toFixed(2)),
         rssMiB: Math.round(process.memoryUsage().rss/1048576),
         healthSamples:probes.length, healthP95: probes.length ? percentile(probes,.95) : null,
       }));
+      if (scan) {
+        let plan;
+        for (let i=0; i<200; i++) {
+          plan=(await app.api('training',null,trainee)).data;
+          if (plan.status !== 'running') break;
+          await delay(250);
+        }
+        assert.equal(plan.status,'idle');
+        assert.equal(plan.scanned,1);
+        console.log('Concurrent postgame analysis completed');
+      }
       await Promise.all(pairs.map(async pair=>{
         await act(pair[0],'offerDraw');
         await delay(30);

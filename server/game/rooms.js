@@ -15,6 +15,12 @@ function roomManager(io, transactions, available) {
   const rooms = new Map();
   const busy = new Map();
   const tasks = new Map();
+  const counters = { rejoined: 0, settlementFailures: 0, checkpointFailures: 0 };
+  function metrics() {
+    const phases = { waiting: 0, active: 0, settling: 0, finished: 0 };
+    for (const { state } of rooms.values()) phases[state.phase]++;
+    return { ...counters, phases, writing: tasks.size };
+  }
   let stopping = false;
   let timer;
 
@@ -69,7 +75,10 @@ function roomManager(io, transactions, available) {
 
   async function finalize(entry) {
     entry.retry = timestamp() + 2500;
-    const finished = await storage.settle(entry.state, transactions);
+    const finished = await storage.settle(entry.state, transactions).catch(error => {
+      counters.settlementFailures++;
+      throw error;
+    });
     entry.state = finished;
     release(finished);
     send(entry);
@@ -81,6 +90,7 @@ function roomManager(io, transactions, available) {
     try {
       await storage.save(next);
     } catch (err) {
+      counters.checkpointFailures++;
       entry.board = position(entry.state);
       throw err;
     }
@@ -176,6 +186,7 @@ function roomManager(io, transactions, available) {
       } else if (next.phase === 'active' && next.offline[color] !== null) {
         next.offline[color] = null;
         await commit(entry, next);
+        counters.rejoined++;
       }
       const old = entry.peers[color];
       if (old && old !== socket) {
@@ -324,7 +335,7 @@ function roomManager(io, transactions, available) {
     clearInterval(timer);
     await Promise.allSettled(tasks.values());
   }
-  return { start, create, join, action, leave, close };
+  return { start, create, join, action, leave, close, metrics };
 }
 
 module.exports = roomManager;

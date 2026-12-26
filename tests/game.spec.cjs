@@ -21,7 +21,7 @@ test('signed-out invitation, video consent, reload, checkmate, replay and logout
   const errors = [];
   for (const p of [a,b]) {
     p.on('pageerror', error => errors.push(error.message));
-    await p.route('https://**/*', route => route.abort());
+    await p.route('https://**/*', route => new URL(route.request().url()).origin === 'https://localhost:4173' ? route.continue() : route.abort());
     await p.addInitScript(() => {
       const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       window.tracks = [];
@@ -183,4 +183,78 @@ test('cancel a room, sign back in, play by keyboard, underpromote and agree a dr
   await click(a,'Accept');
   for (const p of [a,b]) await expect(p.getByRole('heading',{name:'Draw'})).toBeVisible();
   await a.close();await b.close();
+});
+
+test('secure match to personal lesson, wrong move, hint, solve, variation and account progress', async ({browser})=>{
+  const a = await browser.newPage(), b = await browser.newPage();
+  const sockets = [], errors = [];
+  for (const page of [a,b]) {
+    page.on('websocket', socket => sockets.push(socket.url()));
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', msg => { if (msg.text().includes('Content Security Policy')) errors.push(msg.text()); });
+  }
+  await a.goto('/login');
+  await register(a,'Student');
+  await click(a,'Create Room');
+  await expect(a.getByTestId('room-code')).toBeVisible();
+  const token = (await a.context().cookies()).find(c=>c.name === 'token');
+  expect(token).toMatchObject({ secure:true, httpOnly:true, sameSite:'Lax' });
+  await b.goto(a.url());
+  await register(b,'Partner');
+  await expect(a.getByText('Partner',{exact:true})).toBeVisible();
+  for (const [p,q,from,to,san] of [
+    [a,b,'e2','e4','e4'], [b,a,'e7','e5','e5'], [a,b,'f1','c4','Bc4'], [b,a,'b8','c6','Nc6'],
+    [a,b,'d1','h5','Qh5'], [b,a,'g8','f6','Nf6'], [a,b,'a2','a3','a3'],
+  ]) {
+    await move(p,from,to);
+    await expect(q.getByText(san,{exact:true})).toBeVisible();
+  }
+  await click(b,'Resign'); await click(b,'Confirm Resign');
+  await a.getByRole('link',{name:'Train from my games'}).click();
+  await click(a,'Analyze my games');
+  await expect(a.getByRole('heading',{name:'Mate in one'})).toBeVisible({timeout:45000});
+  await expect(a.getByText('Qxf7#')).toHaveCount(0);
+  await move(a,'a2','a3');
+  await expect(a.getByText(/misses the mate/)).toBeVisible();
+  await click(a,'Hint');
+  await expect(a.getByText(/queen on h5/)).toBeVisible();
+  await a.reload();
+  await expect(a.getByText(/queen on h5/)).toBeVisible();
+  await move(a,'h5','f7');
+  await expect(a.getByRole('heading',{name:'Solved with help'})).toBeVisible();
+  await click(a,'a3');
+  await expect(button(a,'a3')).toHaveAttribute('aria-pressed','true');
+  await click(a,'Ask coach about this line');
+  await expect(a.getByText(/Live commentary unavailable/)).toBeVisible();
+  const replay = await a.getByRole('link',{name:'Replay game'}).getAttribute('href');
+  expect(replay).toMatch(/ply=7$/);
+  await click(a,'Continue training');
+  await expect(a.getByText('0 / 1')).toBeVisible();
+  await expect(a.getByText(/Next review/)).toBeVisible();
+  await a.goto(replay);
+  await expect(a.getByRole('heading',{name:'4.a3',exact:true})).toBeVisible();
+  expect(sockets.filter(url=>url.startsWith('wss://localhost:4173/')).length).toBeGreaterThanOrEqual(2);
+  expect(errors).toEqual([]);
+});
+
+test('guest lesson at phone width, keyboard solve, retry and reveal', async ({page})=>{
+  await page.setViewportSize({width:320,height:800});
+  await page.goto('/');
+  await expect(page.getByText(/^Build [a-f0-9]{16}$/)).toBeVisible();
+  await page.getByRole('link',{name:/Try a training puzzle/}).click();
+  await page.getByText('Keyboard moves').click();
+  const input = page.getByLabel('Move',{exact:true});
+  await input.fill('h5f7');
+  await input.press('Enter');
+  await expect(page.getByRole('heading',{name:'First try!'})).toBeVisible();
+  await click(page,'Try again');
+  await click(page,'Show solution');
+  await expect(button(page,'Qxf7#')).toBeVisible();
+  await page.setViewportSize({width:1280,height:820});
+  await expect.poll(()=>page.locator('[data-square="a8"]').first().evaluate(el=>el.clientWidth)).toBeGreaterThan(48);
+  await page.setViewportSize({width:320,height:800});
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await click(page,'Starting position');
+  await expect(button(page,'Qxf7#')).toHaveAttribute('aria-pressed','false');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
