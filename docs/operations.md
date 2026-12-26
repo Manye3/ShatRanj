@@ -38,7 +38,15 @@ After startup, run `node server/ops/probe.js` from a trusted monitor with only `
 - Match the 16-character build identifier on the home page with the API, server startup and metrics. It hashes application server files, the backend dependency lock, shared code and built client files. It is independent of Git history. Record the release directory, Git revision if committed, package versions, time, fingerprint and backup identifier.
 - Check `/training` and a direct `/review` load. Missing asset and API paths must give 404. Confirm an invite in separate browser profiles, a WSS connection, an acknowledged move, reconnect, resignation and saved history. Check microphone and camera permissions separately from synthetic CI media.
 - Scrape `GET /api/metrics` from a private monitor using an Authorization header with the Bearer scheme. Omit this credential from logs. Without a configured token no metrics route is registered. Inspect the room phases, reconnect count, outstanding writes, checkpoint and settlement failures, coaching use, training queue, failures, open sockets, process RSS and HTTP 5xx counts. Counters reset on restart. RSS excludes child processes.
-- Alert on repeated failures of readiness, any increasing persistence failure count, stuck settlements, training failures or sustained queue growth. Record certificate expiry and backup age separately. Run an external uptime probe and confirm notification delivery before opening the service. This repository does not provision hosted monitors.
+- Alert on repeated failures of readiness, any increasing persistence failure count, stuck settlements, training failures or sustained queue growth. Record certificate expiry and backup age separately. Confirm the receiving account's GitHub Actions notification settings. Test notification delivery separately.
+
+### Public availability check
+
+[Live availability](https://github.com/Manye3/ShatRanj/actions/workflows/availability.yml) runs at 03:17 and 15:17 UTC and supports manual runs. It uses no application credentials. It tolerates a cold start, checks rated readiness, reads one leaderboard page without logging player details, opens the home page in Chromium, solves a guest puzzle and loads the review page. Reproduce it from the source checkout with `node tests/availability.cjs` after installing the root dependencies and Chromium. Update the origin in that file if the demo moves.
+
+A failing run appears in Actions. Check the startup, database and browser steps before considering a restart. A green run describes a point in time. Schedules can be delayed, and GitHub disables scheduled workflows in public repositories after 60 days without repository activity. A service with an uptime objective needs independent monitoring and an always-on instance.
+
+When a tab has gone 14 minutes without API traffic, the client checks for a responsive server before the next page load, request or new game connection. It shares the check across callers and retries only the health read during startup. There is no background keep-alive or automatic replay of writes.
 
 ## Recovery and rollback
 
