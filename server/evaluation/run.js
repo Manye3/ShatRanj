@@ -15,25 +15,41 @@ const ms = n => Number(n.toFixed(2));
 const p95 = a => ms([...a].sort((a,b)=>a-b)[Math.ceil(a.length*.95)-1]);
 const ids = new Set(knowledge.map(d=>d.id));
 
+// Decide whether this is a sequence of moves or a question from the input alone.
+// Text questions share a fixed board so only the question varies.
+function requestFor(query) {
+  const board = new Chess();
+  let question = '';
+  try {
+    for (const san of query.split(' ')) board.move(san, { strict:true });
+  } catch {
+    question = query;
+    board.reset();
+    for (const san of ['e4','c5','Nf3','d6']) board.move(san);
+  }
+  return { body:{ pgn:board.pgn(), moveIndex:board.history().length-1, question }, fen:board.fen() };
+}
+
 async function evaluate() {
   const retrieve = retriever(provider);
   const samples = [];
+  const requests = [];
+  assert.equal(ids.size,knowledge.length);
   for (const [query,expected] of questions) {
     assert.ok(ids.has(expected));
-    const opening = expected.startsWith('opening-');
-    if (opening) {
-      const game = new Chess();
-      for (const san of query.split(' ')) game.move(san);
-    }
+    const {body,fen} = requestFor(query);
+    const opening = !body.question;
+    assert.equal(opening,expected.startsWith('opening-'), 'Unexpected input type for ' + expected);
     const t = performance.now();
     const result = await retrieve(query,AbortSignal.timeout(30000),{compare:true});
     const choice = opening ? await retrieve(query,null,{opening:query,movesOnly:true}) : result;
     const names = docs => docs?.map(d=>d.id) || [];
+    requests.push({body, fen, expected, selected:choice.docs[0]?.id});
     samples.push({group:opening?'line':'concept',expected,ms:ms(performance.now()-t),
       keyword:names(result.keyword),vector:names(result.vector),selected:names(choice.docs)});
   }
 
-  const report = { set: holdout?'holdout':'development', model:provider?.model || null, embeddings:provider?.embedding || null,
+  const report = { documents:ids.size, set: holdout?'holdout':'development', model:provider?.model || null, embeddings:provider?.embedding || null,
     coldMs:samples[0].ms, warmP95:p95(samples.slice(1).map(s=>s.ms)), rankings:{} };
   for (const group of ['line','concept','all']) {
     const cases = samples.filter(s=>group==='all' || s.group===group);
@@ -51,19 +67,24 @@ async function evaluate() {
   const app = await fixture(undefined,provider);
   const answers = [];
   try {
-    for (const [query,expected] of questions.filter(([,id])=>id.startsWith('opening-')).slice(0,5)) {
-      const game = new Chess();
-      for (const san of query.split(' ')) game.move(san);
-      const moveIndex = game.history().length-1;
+    // Cover every fixture offline. Keep paid calls at the existing five lines
+    // plus one natural-language request in live mode.
+    const checks = live ? requests.filter(r=>!r.body.question).slice(0,5) : requests;
+    for (const {body,fen,expected,selected} of checks) {
       const t = performance.now();
-      const {status,data} = await app.api('ai/coach/explain',{pgn:game.pgn(),moveIndex});
+      const {status,data} = await app.api('ai/coach/explain',body);
+      const elapsed = ms(performance.now()-t);
       assert.equal(status,200);
-      assert.equal(data.moveIndex,moveIndex);
-      assert.equal(data.fen,game.fen());
+      assert.equal(data.moveIndex,body.moveIndex);
+      assert.equal(data.fen,fen);
       const sources = data.references.map(d=>d.id);
       assert.ok(sources.every(id=>ids.has(id)));
+      if (!live) {
+        assert.equal(data.mode,'local');
+        assert.equal(sources[0],selected);
+      }
       answers.push({expected, label:data.label, mode:data.mode, reason:data.reason, retrieval:data.retrieval,
-        sources, ms:ms(performance.now()-t), text:data.analysis});
+        sources, ms:elapsed, text:data.analysis});
     }
     if (live) {
       const game = new Chess();

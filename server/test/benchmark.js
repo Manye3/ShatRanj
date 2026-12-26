@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
+const { parseArgs } = require('node:util');
 const { monitorEventLoopDelay } = require('node:perf_hooks');
 const { Chess } = require('chess.js');
 const { fixture, config, password } = require('./harness');
@@ -17,6 +18,14 @@ async function act(s, name, data) {
 }
 
 async function run() {
+  const { values } = parseArgs({ options: {
+    clients: { type: 'string', default: '50' },
+    training: { type: 'boolean', default: false },
+    samples: { type: 'boolean', default: false },
+  } });
+  const count = Number(values.clients);
+  if (!Number.isSafeInteger(count) || count < 2 || count % 2 !== 0)
+    throw Error('--clients must be an even number of players, at least 2');
   const db = await database();
   let app;
   try {
@@ -24,17 +33,20 @@ async function run() {
     const pairs = [];
     const clients = [];
     let trainee;
-    const withTraining = process.argv.includes('--training');
+    const verifyConnections = () => {
+      assert.equal(clients.length, count);
+      assert.ok(clients.every(s => s.connected && s.io.engine.transport.name === 'websocket'));
+    };
     // Seed accounts outside the timed interval. Exercise the real session and socket handshake.
     const sessions = makeSessions(config);
-    for (let i=0; i<50; i++) {
+    for (let i=0; i<count; i++) {
       const player = await User.create({ username:'Player'+i, passwordHash:password });
       let cookie;
       await sessions.create({ cookies:{} }, { cookie(name,value) { cookie=name+'='+value; } }, player);
       if (!i) trainee = cookie;
       clients.push(await app.connect(cookie));
     }
-    for (let i=0;i<50;i+=2) {
+    for (let i=0;i<count;i+=2) {
       const pair = clients.slice(i,i+2);
       const {roomId} = await act(pair[0],'createRoom',{timeControl:'3+2'});
       await act(pair[0],'joinRoom',{roomId});
@@ -43,6 +55,7 @@ async function run() {
     }
     await delay(500);
     for (const mixed of [false,true]) {
+      verifyConnections();
       const g = new Chess(), times = [], probes = [];
       const loop = monitorEventLoopDelay({resolution:10});
       loop.enable();
@@ -53,7 +66,7 @@ async function run() {
         searching = false;
         assert.equal(result.status,200);
       };
-      const scan = mixed && withTraining;
+      const scan = mixed && values.training;
       if (scan) assert.equal((await app.api('training/scan', {}, trainee)).status,202);
       const work = mixed ? search() : null;
       const health = async () => {
@@ -88,10 +101,13 @@ async function run() {
       }
       await Promise.all([work,check]);
       loop.disable();
+      verifyConnections();
+      assert.equal(times.length, pairs.length * line.length);
       times.sort((a,b)=>a-b);
       probes.sort((a,b)=>a-b);
       console.log(JSON.stringify({
-        mixed, scan, n:times.length, ms:[.5,.95,.99,1].map(p=>percentile(times,p)),
+        clients:count, rooms:pairs.length, mixed, scan, n:times.length, ms:[.5,.95,.99,1].map(p=>percentile(times,p)),
+        ...(values.samples && { samplesMs:times.map(ms => Number(ms.toFixed(3))) }),
         loopP95Ms: Number((loop.percentile(95)/1e6).toFixed(2)),
         rssMiB: Math.round(process.memoryUsage().rss/1048576),
         healthSamples:probes.length, healthP95: probes.length ? percentile(probes,.95) : null,
@@ -119,9 +135,9 @@ async function run() {
       }));
       await delay(250);
     }
-    assert.equal(await Game.countDocuments(),50);
-    assert.equal(await User.countDocuments({ gamesPlayed:2, draws:2 }),50);
-    console.log('50 completed matches and 100 player results verified');
+    assert.equal(await Game.countDocuments(),count);
+    assert.equal(await User.countDocuments({ gamesPlayed:2, draws:2 }),count);
+    console.log(count, 'completed matches and', count * 2, 'player results verified');
     for (const suffix of ['', '?summary=1']) {
       const {data} = await app.api('users/Player0/games'+suffix);
       assert.equal(data.games.length,2);
