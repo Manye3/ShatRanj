@@ -4,7 +4,12 @@ import path from 'path'
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    // Browser-safe, pure helpers shared with the Node service.
+    commonjsOptions: { include: [/node_modules/, /server[\\/](utils|training)[\\/]/] },
+  },
   resolve: {
+    dedupe: ['chess.js'],
     alias: {
       '@': path.resolve(__dirname, './src'),
     },

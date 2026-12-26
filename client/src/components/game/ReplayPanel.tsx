@@ -1,3 +1,4 @@
+import { guestSite } from '@/lib/online'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowDownUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, RotateCcw } from 'lucide-react'
 import type { Replay } from '@/lib/replay.worker'
@@ -81,7 +82,9 @@ function ReplayControls({ pgn, initial = 1, title, compact, game }: Props & { ga
     setPending(true)
     setAnswer(null)
     try {
-      const result = await explainMove(movesOnly, ply - 1, agent, task.signal, question.trim())
+      const result = guestSite
+        ? await (await import('@/lib/guest')).explainLocally(game, ply - 1, question.trim())
+        : await explainMove(movesOnly, ply - 1, agent, task.signal, question.trim())
       if (task.signal.aborted) return
       if (result.fen !== turn.fen || result.moveIndex !== ply - 1) throw Error('Wrong position')
       if (result.mode !== 'local') {
@@ -150,12 +153,13 @@ function ReplayControls({ pgn, initial = 1, title, compact, game }: Props & { ga
           </label>
           <div className="flex flex-wrap gap-2">
             <button className="action primary !px-3" disabled={pending} onClick={() => explain(false)}>Explain Move</button>
-            <button className="action !px-3" disabled={pending} onClick={() => explain(true)}>Deep Analysis (Agent)</button>
+            {!guestSite && <button className="action !px-3" disabled={pending} onClick={() => explain(true)}>Deep Analysis (Agent)</button>}
           </div>
-          <p className="text-xs text-gray-400">Your question and chess positions may go to an AI service. PGN headers with names and comments are removed.</p>
+          <p className="text-xs text-gray-400">{guestSite ? 'Review runs locally. Your game and question stay in this browser.' :
+            'Your question and chess positions may go to an AI service. PGN headers with names and comments are removed.'}</p>
           <div role="status" className="text-sm leading-relaxed">
             {pending && 'Reviewing this position…'}
-            {failure && <span className="text-red-300">Analysis unavailable. Try either option again.</span>}
+            {failure && <span className="text-red-300">Analysis unavailable. Please try again.</span>}
             {answer && <>
               {answer.mode !== 'local' && <p className="mb-2 text-gold-light">{answer.fact}</p>}
               <p className="whitespace-pre-line break-words">{formatAnalysis(answer)}</p>

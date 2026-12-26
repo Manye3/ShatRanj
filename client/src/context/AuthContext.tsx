@@ -1,3 +1,4 @@
+import { guestSite } from '@/lib/online'
 import { createContext, useContext, useState, useRef, useEffect, useCallback, ReactNode } from 'react'
 import { User } from '@/types'
 import { isAxiosError } from 'axios'
@@ -22,7 +23,7 @@ const AuthContext = createContext<AuthContextType>({
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!guestSite)
 
   const [unavailable, setUnavailable] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -34,6 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (guestSite) return
     const task = new AbortController()
     api.getMe(task.signal).then(next => {
       if (!task.signal.aborted) setUser(next)

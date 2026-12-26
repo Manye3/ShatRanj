@@ -41,6 +41,10 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit --only-shell
       - run: npm run verify
       - run: npm run test:ingress
+      - name: Check the static guest site with the application server offline
+        run: |
+          npm run build:static --prefix client
+          npx playwright test --config=tests/static.config.cjs --browser=all
       - run: npm run evaluate
       - run: npm run evaluate:coach
       - name: Install backup tools for the recovery drill

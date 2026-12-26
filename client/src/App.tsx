@@ -1,3 +1,5 @@
+import { guestSite, prepareOnline } from './lib/online'
+import Connect from './pages/Connect'
 import { ensureAwake } from './lib/availability'
 import { Component, lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { useAuth } from './context/AuthContext'
@@ -9,7 +11,7 @@ import Lobby from './pages/Lobby'
 import { Toaster } from 'sonner'
 
 function lazyPage(load: () => Promise<{ default: React.ComponentType }>) {
-  return lazy(() => ensureAwake().then(load))
+  return lazy(guestSite ? load : () => ensureAwake().then(load))
 }
 
 const GamePage = lazyPage(() => import('./pages/GamePage'))
@@ -40,6 +42,9 @@ const titles: Record<string, string> = {
 
 export default function App() {
   const { unavailable, retry } = useAuth()
+  useEffect(() => {
+    if (guestSite) void prepareOnline().catch(() => { /* Guest features work independently. */ })
+  }, [])
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
   const previous = useRef(pathname)
@@ -69,14 +74,15 @@ export default function App() {
         <Suspense fallback={<p className="p-8 text-center" role="status">Loading…</p>}>
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/lobby" element={<Lobby />} />
-          <Route path="/game/:roomId" element={<GamePage />} />
+          <Route path="/login" element={guestSite ? <Connect /> : <Login />} />
+          <Route path="/lobby" element={guestSite ? <Connect /> : <Lobby />} />
+          <Route path="/game/:roomId" element={guestSite ? <Connect /> : <GamePage />} />
           <Route path="/play-ai" element={<PlayAI />} />
           <Route path="/progress" element={<Progress />} />
           <Route path="/training" element={<Training />} />
-          <Route path="/review/:gameId?" element={<Review />} />
-          <Route path="/profile/:username" element={<Profile />} />
+          <Route path="/review" element={<Review />} />
+          <Route path="/review/:gameId" element={guestSite ? <Connect /> : <Review />} />
+          <Route path="/profile/:username" element={guestSite ? <Connect /> : <Profile />} />
           <Route path="*" element={<div className="p-8 text-center">Page unavailable. <a href="/" className="text-gold">Return home</a></div>} />
         </Routes>
         </Suspense>

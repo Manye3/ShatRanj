@@ -10,7 +10,7 @@ function percent(data:Rate) {
 function ratio(data:Rate) {
   return data.chances ? data.found+' of '+data.chances : 'No chances'
 }
-function date(at:string) {
+function date(at:string|Date) {
   return new Date(at).toLocaleDateString(undefined,{day:'numeric', month:'short',year:'numeric'})
 }
 

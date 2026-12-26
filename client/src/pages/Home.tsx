@@ -1,3 +1,4 @@
+import { guestSite } from '@/lib/online'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, ChevronLeft, ChevronRight, Swords, Play, BookOpen, ChartNoAxesColumn } from 'lucide-react'
@@ -10,7 +11,7 @@ export default function Home() {
   const { user, loading, unavailable } = useAuth()
   const [ply, setPly] = useState(9)
   const [revision, setRevision] = useState('')
-  useEffect(() => { buildInfo().then(setRevision).catch(() => {}) }, [])
+  useEffect(() => { if (!guestSite) buildInfo().then(setRevision).catch(() => {}) }, [])
   const move = positions[ply - 1]
   return (
     <div className="welcome">

@@ -1,3 +1,4 @@
+import { guestSite } from '@/lib/online'
 import { ensureAwake, noteContact } from './availability'
 import { serverOrigin } from './origin'
 import axios from 'axios'
@@ -97,12 +98,17 @@ export const explainPuzzle = (id:string) =>
 
 export type Rate = {found:number; chances:number; percent:number|null}
 type Group = Rate & {
-  theme:string; recent:Rate; previous:Rate; delta:number|null; series:(Rate & {at:string})[]
-  transfer:{since:string; before:Rate; after:Rate}|null
+  theme:string; recent:Rate; previous:Rate; delta:number|null; series:(Rate & {at:string|Date})[]
+  transfer:{since:string|Date; before:Rate; after:Rate}|null
 }
 export type Insights = {
   games:number; turns:number; size:number; groups:Group[]; recall:Rate
   focus:{theme:string; missed:number; chances:number; advice:string}|null
 }
-export const getInsights = (example:boolean, signal:AbortSignal) =>
-  API.get<Insights>(example?'/training/example':'/training/insights',{signal}).then(r=>r.data)
+export const getInsights = async (example:boolean, signal:AbortSignal): Promise<Insights> => {
+  if (guestSite && example) {
+    const { default: sample } = await import('../../../server/training/example.js')
+    return sample()
+  }
+  return API.get<Insights>(example?'/training/example':'/training/insights',{signal}).then(r=>r.data)
+}

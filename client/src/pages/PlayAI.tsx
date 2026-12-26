@@ -1,3 +1,4 @@
+import { guestSite } from '@/lib/online'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { Chess, Move } from 'chess.js'
 import ChessBoard from '@/components/game/ChessBoard'
@@ -51,6 +52,7 @@ export default function PlayAI() {
   useEffect(() => { selectedBotRef.current = selectedBot }, [selectedBot])
 
   useEffect(() => {
+    if (guestSite) return
     let active = true
     api.getPersonalities().then(data => {
       if (active && Array.isArray(data) && data.length) setPersonalities(data)
@@ -69,7 +71,11 @@ export default function PlayAI() {
   }) => {
     const game = generation.current
     try {
-      const result = await api.getPersonalityChat(bot.id, context)
+      const result = guestSite ? {
+        mode: 'local',
+        message: context.event === 'player_chat' ? 'Live replies are unavailable. I can still play locally.' :
+          (await import('../../../server/utils/personalityChat.js')).getMockChat(bot.id, context),
+      } : await api.getPersonalityChat(bot.id, context)
       if (game === generation.current && result.message) {
         setChatMessages(prev => [...prev.slice(-99), {
           username: bot.name + (result.mode === 'local' ? ' · Local' : ''),
@@ -285,7 +291,8 @@ export default function PlayAI() {
               <span className="text-gold">♛</span> Choose Your Opponent
             </h1>
             <p className="text-gray-400 text-sm">16 personalities · Four search depths · Ratings are illustrative</p>
-            <p className="text-xs text-gray-300 mt-2">Online coaching may send move data and bot chat to an AI provider. Keep personal information out of chat.</p>
+            <p className="text-xs text-gray-300 mt-2">{guestSite ? 'Practice runs in your browser. Bot commentary is scripted.' :
+              'Online coaching may send move data and bot chat to an AI provider. Keep personal information out of chat.'}</p>
           </div>
 
           <div className="flex flex-wrap justify-center gap-3 mb-5">
