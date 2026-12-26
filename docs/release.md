@@ -1,6 +1,6 @@
 # Personal progress, coaching and release checks
 
-**Local release candidate** · No public deployment is linked.
+See the [project overview](../README.md) for the current release and setup guide.
 
 ## New in this candidate
 

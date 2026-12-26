@@ -1,12 +1,25 @@
 # ShatRanj
 
-Play a timed chess match, review the moves, then practice a tactic you missed. ShatRanj turns completed online games into private puzzles and schedules another attempt based on how much help you needed.
+Play a timed game against a friend or practice against 16 bots. ShatRanj turns missed chances in completed online games into private puzzles, schedules a second attempt and tracks whether you spot similar opportunities in later matches.
+
+[Play through an example](docs/walkthrough.md) · [Minimax engine](shared/engine.mts) · [Match lifecycle](server/game/rooms.js) · [Training pipeline](docs/training.md) · [Browser tests](tests/game.spec.cjs)
 
 ![Training board comparing a missed mate with the move played](docs/training.png)
 
 **Try it in a minute.** After [local setup](#try-it-locally), open [Training](http://localhost:5173/training) without an account. Find the mate, compare the two lines, then explore [Game review](http://localhost:5173/review). Open [sample progress](http://localhost:5173/progress) to compare fictional games by tactic. For a personal lesson, follow the [two-player walkthrough](docs/training.md).
 
 [One-minute walkthrough](docs/walkthrough.md) · [How a game works](#how-a-game-works) · [Verification](#verification) · [Deploy and recover](docs/operations.md) · [Release notes](docs/release.md)
+
+## Engineering highlights
+
+| Area | How it works |
+| --- | --- |
+| Custom chess engine | A shared TypeScript minimax search uses alpha-beta pruning, capture and check ordering, piece-square tables and four depths. Browser and Node.js workers keep search off the main thread. |
+| Multiplayer | React and Socket.IO clients recover from interruptions using a server-owned clock, move history and revision number. WebRTC calls require both players to opt in. |
+| Match integrity | Express checks sessions and MongoDB transactions commit both Elo changes with the final result. Move checkpoints are persisted before acknowledgement. |
+| Personal practice | Stockfish checks missed opportunities after the game. The dashboard separates delayed recall from choices in future games. |
+| Coaching | Local board facts work without an API key. Optional retrieval-augmented generation and LangGraph tools add commentary to the selected move. |
+| Verification | Playwright covers Chromium, Firefox and WebKit. The [load test](server/test/benchmark.js) checks board agreement between 50 local clients while the engine and training worker run. |
 
 ## Try it locally
 
