@@ -14,7 +14,7 @@ type Frame = Tick & {
   phase: 'waiting' | 'active' | 'settling' | 'finished'
   fen: string; pgn?: string; ply: number; last: { from: string; to: string; san: string } | null
   draw: Color | null; rematch: Color[]; end: GameOverData | null
-  offline: Record<Color, number | null>
+  expiresIn: number | null; offline: Record<Color, number | null>
 }
 type Clock = Tick & { at: number }
 
@@ -27,18 +27,12 @@ export function useChessGame(roomId: string) {
   const [clock, setClock] = useState<Clock | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [issue, setIssue] = useState('')
+  const [receivedAt, setReceivedAt] = useState(0)
   const [connected, setConnected] = useState(false)
   const [retry, setRetry] = useState(0)
   const [resume, setResume] = useState('')
-  const [now, setNow] = useState(() => performance.now())
   const active = frame?.phase === 'active'
   const userId = user?.id
-
-  useEffect(() => {
-    if (!active) return
-    const timer = window.setInterval(() => setNow(performance.now()), 100)
-    return () => window.clearInterval(timer)
-  }, [active])
 
   useEffect(() => {
     if (!userId || !roomId) return
@@ -65,7 +59,6 @@ export function useChessGame(roomId: string) {
       if (!matches(data) || current.current?.revision !== data.revision) return
       const at = performance.now()
       setClock({ ...data, at })
-      setNow(at)
     }
     const receive = (data: Frame) => {
       if (data.roomId !== roomId || disposed) return
@@ -92,6 +85,9 @@ export function useChessGame(roomId: string) {
       if (!matches(data)) setMessages([])
       received = data.revision
       current.current = data
+      if (matches(data) && prev?.draw === prev?.color && prev?.draw && data.draw === null &&
+          data.phase === 'active' && data.ply === prev.ply) toast.info('Draw offer closed.')
+      setReceivedAt(performance.now())
       setFrame(data)
       setCheck(next.isCheck())
       setIssue('')
@@ -151,14 +147,15 @@ export function useChessGame(roomId: string) {
   const color = frame?.color
   const white = color === 'w'
   const opponent = white ? frame?.black : frame?.white
-  const elapsed = clock ? Math.max(0, now - clock.at) : 0
-  const remaining = (c: Color, ms = 0) => Math.max(0, ms - (active && frame?.turn === c ? elapsed : 0))
+  const makeMove = useCallback((from: string, to: string, promotion?: string) =>
+    action('makeMove', { move: { from, to, promotion } }), [action])
   return {
     issue, resume, connected, retry: () => setRetry(x => x + 1),
     waitingForOpponent: frame?.phase === 'waiting', settling: frame?.phase === 'settling',
-    offline: frame?.offline[white ? 'b' : 'w'] != null,
+    expiresAt: frame?.expiresIn == null ? null : receivedAt + frame.expiresIn,
+    offlineUntil: frame?.offline[white ? 'b' : 'w'] == null ? null : receivedAt + (frame.offline[white ? 'b' : 'w'] ?? 0),
     round: frame?.round, opponent, playerColor: color ?? null, myRating: (white ? frame?.white : frame?.black)?.rating,
-    clocks: { whiteMs: remaining('w',clock?.whiteTimeMs), blackMs: remaining('b',clock?.blackTimeMs) },
+    clocks: { whiteMs: clock?.whiteTimeMs ?? 0, blackMs: clock?.blackTimeMs ?? 0, at: clock?.at ?? 0 },
     isGameOver: frame?.phase === 'finished', gameOverData: frame?.end, active: active && connected,
     turn: frame?.turn, lastMove: frame?.last ?? null, fen: frame?.fen || '', isCheck,
     messages, moveHistory,
@@ -166,8 +163,8 @@ export function useChessGame(roomId: string) {
     drawOfferedToMe: Boolean(frame?.draw && frame.draw !== color),
     waitingForRematch: Boolean(color && frame?.rematch.includes(color)),
     rematchOffered: Boolean(frame?.rematch.length && !frame.rematch.includes(white ? 'w' : 'b')),
-    makeMove: (from: string,to: string,promotion?: string) => action('makeMove',{ move: { from,to,promotion } }),
-    offerDraw: () => action('offerDraw'), resign: () => action('resign'),
+    makeMove,
+    withdrawDraw: () => action('withdrawDraw'), offerDraw: () => action('offerDraw'), resign: () => action('resign'),
     acceptDraw: () => action('acceptDraw'), declineDraw: () => action('declineDraw'),
     requestRematch: () => action('requestRematch'), sendMessage: (text: string) => action('sendMessage',{ text }),
   }

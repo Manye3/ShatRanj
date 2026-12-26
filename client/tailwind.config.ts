@@ -5,8 +5,8 @@ export default {
   theme: {
     extend: {
       colors: {
-        gold: { DEFAULT: '#c4a256', dark: '#a68b3e', light: '#d4b76a' },
-        dark: { bg: '#0f0f0f', card: '#1a1a1a', border: '#2a2a2a', hover: '#333' },
+        gold: { DEFAULT: '#d8ac62', dark: '#a68b3e', light: '#e7c084' },
+        dark: { bg: '#111210', card: '#1c1d1a', border: '#393a34', hover: '#333' },
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],

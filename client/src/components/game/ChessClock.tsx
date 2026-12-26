@@ -1,11 +1,19 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 interface Props {
+  at: number
   timeMs: number
   isActive: boolean
 }
 
-export default function ChessClock({ timeMs, isActive }: Props) {
+export default function ChessClock({ timeMs: base, at, isActive }: Props) {
+  const [now, setNow] = useState(0)
+  useEffect(() => {
+    if (!isActive) return
+    const timer = window.setInterval(() => setNow(performance.now()), 100)
+    return () => window.clearInterval(timer)
+  }, [isActive])
+  const timeMs = Math.max(0, base - (isActive ? Math.max(0, now - at) : 0))
   const formatted = useMemo(() => {
     const totalSec = Math.max(0, Math.floor(timeMs / 1000))
     const min = Math.floor(totalSec / 60)
@@ -29,7 +37,7 @@ export default function ChessClock({ timeMs, isActive }: Props) {
           : isLow
             ? 'bg-dark-card text-red-400 border border-red-500/30'
             : 'bg-dark-card text-white border border-gold/40 shadow-[0_0_12px_rgba(196,162,86,0.15)]'
-        : 'bg-dark-card/50 text-gray-500 border border-dark-border'
+        : 'bg-dark-card/50 text-gray-400 border border-dark-border'
       }
     `}>
       {formatted}

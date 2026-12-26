@@ -1,0 +1,162 @@
+[
+  {
+    "id": "uncle",
+    "name": "Drunk Uncle",
+    "title": "The Family Legend",
+    "emoji": "🍺",
+    "rating": 600,
+    "description": "Your uncle who claims he was a \"state champion\" but hangs his queen every other game.",
+    "depth": 1,
+    "aggressiveness": 0.3
+  },
+  {
+    "id": "bob",
+    "name": "Beginner Bob",
+    "title": "The Rookie",
+    "emoji": "😅",
+    "rating": 800,
+    "description": "A lovable beginner who blunders constantly but never stops having fun.",
+    "depth": 1,
+    "aggressiveness": 0.2
+  },
+  {
+    "id": "danny",
+    "name": "Street Hustler Danny",
+    "title": "The Park Shark",
+    "emoji": "🎲",
+    "rating": 1500,
+    "description": "A fast-talking park chess hustler who plays tricky openings and never stops talking.",
+    "depth": 1,
+    "aggressiveness": 0.85
+  },
+  {
+    "id": "samay",
+    "name": "Samay Raina",
+    "title": "The Comedian",
+    "emoji": "😂",
+    "rating": 1600,
+    "description": "India's funniest chess streamer — more jokes than good moves, but always entertaining.",
+    "depth": 1,
+    "aggressiveness": 0.5
+  },
+  {
+    "id": "coach",
+    "name": "Grandmaster Coach",
+    "title": "The Teacher",
+    "emoji": "📚",
+    "rating": 1800,
+    "description": "A patient, instructive coach who explains every move and helps you improve your game.",
+    "depth": 2,
+    "aggressiveness": 0.35
+  },
+  {
+    "id": "gotham",
+    "name": "Levy Rozman",
+    "title": "GothamChess",
+    "emoji": "📹",
+    "rating": 2050,
+    "description": "The internet's favorite chess teacher — makes every position feel like a movie scene.",
+    "depth": 2,
+    "aggressiveness": 0.45
+  },
+  {
+    "id": "beth",
+    "name": "Beth Harmon",
+    "title": "The Queen's Gambit",
+    "emoji": "♛",
+    "rating": 2400,
+    "description": "A chess prodigy from the 1960s with a fierce competitive fire and brilliant attacking style.",
+    "depth": 2,
+    "aggressiveness": 0.8
+  },
+  {
+    "id": "tal",
+    "name": "Mikhail Tal",
+    "title": "The Magician from Riga",
+    "emoji": "🎩",
+    "rating": 2650,
+    "description": "The wizard of chess who conjured impossible sacrifices and dazzling combinations.",
+    "depth": 3,
+    "aggressiveness": 0.9
+  },
+  {
+    "id": "vidit",
+    "name": "Vidit Gujrathi",
+    "title": "The Streamer GM",
+    "emoji": "🎙️",
+    "rating": 2720,
+    "description": "India's popular streaming grandmaster who mixes top-level play with infectious humor.",
+    "depth": 3,
+    "aggressiveness": 0.55
+  },
+  {
+    "id": "pragg",
+    "name": "Praggnanandhaa R",
+    "title": "The Prodigy",
+    "emoji": "⚡",
+    "rating": 2750,
+    "description": "India's teenage prodigy who stuns grandmasters with fearless attacking chess.",
+    "depth": 3,
+    "aggressiveness": 0.75
+  },
+  {
+    "id": "hikaru",
+    "name": "Hikaru Nakamura",
+    "title": "Speed Demon",
+    "emoji": "🚀",
+    "rating": 2750,
+    "description": "The king of online blitz and bullet chess, feared for his insane speed and tactical instincts.",
+    "depth": 3,
+    "aggressiveness": 0.7
+  },
+  {
+    "id": "gukesh",
+    "name": "Gukesh D",
+    "title": "The Ice Man",
+    "emoji": "🧊",
+    "rating": 2760,
+    "description": "The youngest-ever World Champion candidate, known for cold-blooded precision under pressure.",
+    "depth": 3,
+    "aggressiveness": 0.6
+  },
+  {
+    "id": "vishy",
+    "name": "Viswanathan Anand",
+    "title": "The Tiger of Madras",
+    "emoji": "🐯",
+    "rating": 2780,
+    "description": "Five-time World Champion known for his lightning-fast intuition and elegant positional play.",
+    "depth": 3,
+    "aggressiveness": 0.4
+  },
+  {
+    "id": "fischer",
+    "name": "Bobby Fischer",
+    "title": "The Genius",
+    "emoji": "🧠",
+    "rating": 2785,
+    "description": "The perfectionist American prodigy who demanded nothing less than flawless chess.",
+    "depth": 4,
+    "aggressiveness": 0.6
+  },
+  {
+    "id": "kasparov",
+    "name": "Garry Kasparov",
+    "title": "The Beast",
+    "emoji": "🦁",
+    "rating": 2800,
+    "description": "The most aggressive World Champion in history — relentless attacking chess with zero mercy.",
+    "depth": 4,
+    "aggressiveness": 0.85
+  },
+  {
+    "id": "magnus",
+    "name": "Magnus Carlsen",
+    "title": "The GOAT",
+    "emoji": "👑",
+    "rating": 2820,
+    "description": "The highest-rated player in history, unmatched in endgames and raw chess understanding.",
+    "depth": 4,
+    "aggressiveness": 0.5
+  }
+]

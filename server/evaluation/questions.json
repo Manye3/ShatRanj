@@ -1,0 +1,98 @@
+[
+  [
+    "e4 e5 Nf3 Nc6 Bb5 a6 Ba4",
+    "opening-ruy-lopez"
+  ],
+  [
+    "e4 e5 Nf3 Nc6 Bc4 Bc5 d3",
+    "opening-italian"
+  ],
+  [
+    "e4 e6 d4 d5 e5 c5",
+    "opening-french"
+  ],
+  [
+    "e4 c6 d4 d5 Nc3 dxe4",
+    "opening-caro-kann"
+  ],
+  [
+    "d4 d5 c4 e6 Nc3",
+    "opening-queens-gambit"
+  ],
+  [
+    "d4 d5 c4 c6 Nf3 Nf6",
+    "opening-slav"
+  ],
+  [
+    "d4 Nf6 c4 e6 Nc3 Bb4 e3",
+    "opening-nimzo-indian"
+  ],
+  [
+    "d4 Nf6 c4 g6 Nc3 d5 cxd5",
+    "opening-grunfeld"
+  ],
+  [
+    "e4 d5 exd5 Qxd5 Nc3",
+    "opening-scandinavian"
+  ],
+  [
+    "e4 e5 Nf3 Nf6 Nxe5 d6",
+    "opening-petroff"
+  ],
+  [
+    "e4 d6 d4 Nf6 Nc3 g6 f4",
+    "opening-pirc"
+  ],
+  [
+    "e4 e5 f4 exf4 Nf3",
+    "opening-kings-gambit"
+  ],
+  [
+    "One knight attacks both the king and a loose rook. What is the tactic called?",
+    "tactic-fork"
+  ],
+  [
+    "My bishop cannot move because doing so exposes my king to a rook.",
+    "tactic-pin"
+  ],
+  [
+    "Why does attacking the queen in front win the less valuable piece behind it?",
+    "tactic-skewer"
+  ],
+  [
+    "How do I force a guard off a critical square before taking a piece?",
+    "tactic-deflection"
+  ],
+  [
+    "A rook is guarding two separate threats and cannot meet both.",
+    "tactic-overloaded-piece"
+  ],
+  [
+    "Must I recapture immediately or can I insert a check first?",
+    "tactic-zwischenzug"
+  ],
+  [
+    "In a pawn ending how can I make the opposing king step aside by facing it?",
+    "endgame-opposition"
+  ],
+  [
+    "Every legal move worsens my position in the ending.",
+    "endgame-zugzwang"
+  ],
+  [
+    "Can my king catch an enemy pawn before it promotes without counting every move?",
+    "endgame-square-rule"
+  ],
+  [
+    "Where should I place my rooks when all pawns on a file have been exchanged?",
+    "strategy-open-files"
+  ],
+  [
+    "How can I anticipate what my opponent wants to do and prevent their plan?",
+    "strategy-prophylaxis"
+  ],
+  [
+    "Why should I keep both bishops when the position opens up?",
+    "strategy-bishop-pair"
+  ]
+]

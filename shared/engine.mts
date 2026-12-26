@@ -1,4 +1,4 @@
-import { Chess } from 'chess.js'
+import type { Chess } from 'chess.js'
 
 const PIECE_VALUE: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 }
 
@@ -40,9 +40,9 @@ const PST: Record<string, number[]> = {
   ],
 }
 
-function evaluateBoard(chess: Chess): number {
+export function evaluateBoard(chess: Chess): number {
   if (chess.isCheckmate()) return chess.turn() === 'w' ? -99999 : 99999
-  if (chess.isDraw() || chess.isStalemate()) return 0
+  if (chess.isDraw()) return 0
 
   let score = 0
   const board = chess.board()
@@ -95,17 +95,17 @@ function minimax(chess: Chess, depth: number, alpha: number, beta: number, maxim
   }
 }
 
-export function computeBestMove(chess: Chess, level = 2): string | null {
+export function computeBestMove(chess: Chess, level = 2, random = Math.random): string | null {
   const depth = ({ 1: 1, 2: 2, 3: 3, 4: 4 } as Record<number, number>)[level] || 2
-  const copy = new Chess(chess.fen())
+  if (chess.isGameOver()) return null
 
   // For very low-level bots, occasionally make random moves (simulates blunders)
-  if (level <= 1 && Math.random() < 0.3) {
-    const moves = copy.moves()
-    if (moves.length > 0) return moves[Math.floor(Math.random() * moves.length)]
+  if (level <= 1 && random() < 0.3) {
+    const moves = chess.moves()
+    if (moves.length > 0) return moves[Math.floor(random() * moves.length)]
   }
 
-  const result = minimax(copy, depth, -Infinity, Infinity, copy.turn() === 'w')
+  const result = minimax(chess, depth, -Infinity, Infinity, chess.turn() === 'w')
   return result.move
 }
 

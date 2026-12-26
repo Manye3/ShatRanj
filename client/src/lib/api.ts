@@ -28,8 +28,8 @@ export const getGameHistory = (username: string, page = 1) =>
     `/users/${encodeURIComponent(username)}/games?page=${page}&limit=10&summary=1`
   ).then(r => r.data)
 
-export const getGame = (id: string) =>
-  API.get<GameRecord>('/games/' + encodeURIComponent(id)).then(r => r.data)
+export const getGame = (id: string, signal?: AbortSignal) =>
+  API.get<GameRecord>('/games/' + encodeURIComponent(id), {signal}).then(r => r.data)
 
 // ── AI Engine ──
 export const getAiMove = (fen: string, level = 2) =>
@@ -37,7 +37,7 @@ export const getAiMove = (fen: string, level = 2) =>
 
 // ── AI Personalities ──
 export const getPersonalities = () =>
-  API.get<any[]>('/ai/personalities').then(r => r.data)
+  API.get<typeof import('../../../shared/bots.json')>('/ai/personalities').then(r => r.data)
 
 export const getPersonalityChat = (personalityId: string, gameContext: {
   event: string
@@ -51,5 +51,5 @@ export const getPersonalityChat = (personalityId: string, gameContext: {
   API.post<{ message: string; mode: string; model?: string }>('/ai/personality/chat', { personalityId, gameContext }).then(r => r.data)
 
 // ── AI Coach (RAG) ──
-export const explainMove = (pgn: string, moveIndex: number, useAgent = false) =>
-  API.post<{ analysis: string; mode: string; model?: string; reason?: string; retrieval?: string; sources?: string[]; tools?: string[] }>(`/ai/coach/explain${useAgent ? '?agent=true' : ''}`, { pgn, moveIndex }).then(r => r.data)
+export const explainMove = (pgn: string, moveIndex: number, useAgent = false, signal?: AbortSignal, question = '') =>
+  API.post<{ analysis: string; fact: string; moveIndex: number; fen: string; references?: {id:string; title:string; content:string}[]; mode: string; model?: string; reason?: string; retrieval?: string; sources?: string[]; tools?: string[] }>(`/ai/coach/explain${useAgent ? '?agent=true' : ''}`, { pgn, moveIndex, question }, {signal}).then(r => r.data)

@@ -1,21 +1,42 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-* { margin: 0; padding: 0; box-sizing: border-box; }
-
+:root { color-scheme: dark; }
 body {
-  font-family: 'Inter', system-ui, sans-serif;
-  background: #0f0f0f;
-  color: #f0f0f0;
+  font-family: system-ui, sans-serif;
+  background: #111210;
+  color: #f7f3ea;
   -webkit-font-smoothing: antialiased;
 }
-
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: #0f0f0f; }
-::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
-
-::selection { background: rgba(196, 162, 86, 0.3); color: #f0f0f0; }
+.display { font-family: Georgia, 'Times New Roman', serif; letter-spacing: -.04em; }
+.welcome {
+  min-height: calc(100dvh - 4rem);
+  display: grid;
+  align-content: center;
+  grid-template-columns: minmax(0,1fr);
+  background: radial-gradient(ellipse 50% 70% at 74% 45%, #3a2d1c88, transparent);
+}
+.eyebrow { font-size: .74rem; font-weight: 600; color: #e6bf7d; letter-spacing: .18em; text-transform: uppercase; }
+.eyebrow span { margin-right: .45rem; }
+.wood {
+  padding: clamp(6px, 1vw, 11px);
+  background: linear-gradient(145deg, #654b33, #2f2119 46%, #5d422d);
+  box-shadow: 0 14px 42px #0004, inset 0 0 0 1px #ae8a53;
+  border-radius: .55rem;
+}
+@layer components {
+  .action, .icon-action {
+    @apply inline-flex items-center justify-center rounded-lg gap-2 text-sm font-semibold border border-stone-600 bg-white/[.025] transition-colors hover:border-gold-light;
+  }
+  .action { @apply px-5 py-3; }
+  .icon-action { @apply w-10 h-10 shrink-0; }
+  .action.primary { @apply bg-gold-light border-gold-light text-stone-950 hover:bg-[#f1d498]; }
+}
+:focus-visible { outline: 3px solid #f1c675 !important; outline-offset: 3px; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+::selection { background: #795419; color: white; }
+input::placeholder, textarea::placeholder { color: #aea9a0 !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

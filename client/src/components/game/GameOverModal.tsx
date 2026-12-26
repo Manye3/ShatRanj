@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useEffect, useRef } from 'react'
 import { GameOverData } from '@/types'
 import { Trophy, X, Handshake, RotateCcw, ArrowLeft } from 'lucide-react'
@@ -5,13 +6,14 @@ import { Trophy, X, Handshake, RotateCcw, ArrowLeft } from 'lucide-react'
 interface Props {
   data: GameOverData
   playerColor: 'w' | 'b' | null
+  round: string
   onRematch: () => void
   onBackToLobby: () => void
   waitingForRematch: boolean
   rematchOffered: boolean
 }
 
-export default function GameOverModal({ data, playerColor, onRematch, onBackToLobby, waitingForRematch, rematchOffered }: Props) {
+export default function GameOverModal({ round, data, playerColor, onRematch, onBackToLobby, waitingForRematch, rematchOffered }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = dialog.current
@@ -50,7 +52,7 @@ export default function GameOverModal({ data, playerColor, onRematch, onBackToLo
         </h2>
 
         {/* Termination */}
-        <p className="text-gray-500 text-sm">{termLabels[data.termination] || data.termination}</p>
+        <p className="text-gray-400 text-sm">{termLabels[data.termination] || data.termination}</p>
 
         {/* Rating change */}
         {newRating > 0 && (
@@ -58,7 +60,7 @@ export default function GameOverModal({ data, playerColor, onRematch, onBackToLo
             <span className={`text-lg font-bold ${ratingDelta >= 0 ? 'text-green-400' : 'text-red-400'}`}>
               {ratingDelta >= 0 ? '+' : ''}{ratingDelta}
             </span>
-            <span className="text-gray-500 text-sm ml-2">({newRating})</span>
+            <span className="text-gray-400 text-sm ml-2">({newRating})</span>
           </div>
         )}
 
@@ -76,6 +78,7 @@ export default function GameOverModal({ data, playerColor, onRematch, onBackToLo
               <><RotateCcw size={16} /> Rematch</>
             )}
           </button>
+          <Link className="action" to={'/review/' + round}>Review game</Link>
           <button
             onClick={onBackToLobby}
             className="flex items-center justify-center gap-2 px-4 py-2 border border-dark-border text-gray-400 hover:text-white rounded-lg transition-colors"

@@ -50,7 +50,7 @@ function setupSockets(io, rooms, sessions, available) {
     });
     on('joinRoom', data => rooms.join(socket, data.roomId));
     on('leaveRoom', data => data.roomId === socket.data.roomId && rooms.leave(socket, true));
-    for (const action of ['makeMove','resign','offerDraw','acceptDraw','declineDraw','requestRematch','signal','sendMessage']) {
+    for (const action of ['makeMove','resign','offerDraw','withdrawDraw','acceptDraw','declineDraw','requestRematch','signal','sendMessage']) {
       on(action, data => rooms.action(socket, action, data));
     }
     socket.on('disconnect', () => {

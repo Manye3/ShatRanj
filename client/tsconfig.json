@@ -16,7 +16,9 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
     "baseUrl": ".",
+    "resolveJsonModule": true,
     "paths": {
+      "chess.js": ["./node_modules/chess.js"],
       "@/*": ["./src/*"]
     }
   },

@@ -40,3 +40,4 @@ jobs:
           echo "MONGOD_BIN=$PWD/$archive/bin/mongod" >> "$GITHUB_ENV"
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run verify
+      - run: npm run evaluate

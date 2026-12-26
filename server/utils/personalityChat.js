@@ -21,6 +21,11 @@ const MOCK_CHAT = {
  * Generate a mock chat message that matches the persona style.
  */
 function getMockChat(personalityId, gameContext) {
+  if (gameContext?.event === 'game_start') {
+    return personalityId === 'coach'
+      ? 'Ready to practice? Look for a way to control the center and develop your pieces.'
+      : 'Good luck! Let’s play.';
+  }
   const base = MOCK_CHAT[personalityId] || 'Good move! Let me think about my response.';
   if (gameContext && ['game_over','player_wins','ai_wins'].includes(gameContext.event)) {
     const endings = {

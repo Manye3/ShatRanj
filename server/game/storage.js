@@ -12,12 +12,7 @@ async function account(id) {
   return user;
 }
 
-async function save(room, session = null) {
-  // Active and settling rooms have no TTL. They must survive a crash.
-  await Room.collection.replaceOne({ _id: room.id }, {
-    _id: room.id, state: room, expiresAt: room.expires ? new Date(room.expires) : null,
-  }, { upsert: true, session, ...(!session && { writeConcern: { w: 'majority', j: true } }) });
-}
+const save = require('./checkpoints')(Room.collection);
 
 async function applyOutcome(room, session) {
   const { result, termination, moves, whiteRatingDelta, blackRatingDelta, finishedAt } = room.end;

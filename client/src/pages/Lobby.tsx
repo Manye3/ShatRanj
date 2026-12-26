@@ -50,15 +50,15 @@ export default function Lobby() {
         {/* Create Room */}
         <div className="bg-dark-card border border-dark-border rounded-xl p-6 space-y-4">
           <h3 className="text-lg font-semibold flex items-center gap-2"><span className="text-gold">♔</span> Create Room</h3>
-          <p className="text-sm text-gray-500">Select time control</p>
+          <p className="text-sm text-gray-400">Select time control</p>
           <div className="space-y-2">
             {TIME_CONTROLS.map(tc => (
-              <button key={tc.value} onClick={() => setTimeControl(tc.value)}
+              <button key={tc.value} aria-pressed={timeControl === tc.value} onClick={() => setTimeControl(tc.value)}
                 className={`w-full flex items-center gap-3 p-3 rounded-lg border transition-all text-left ${
                   timeControl === tc.value ? 'border-gold bg-gold/10 text-white' : 'border-dark-border bg-dark-bg text-gray-400 hover:border-dark-hover'
                 }`}>
                 <span className="text-xl">{tc.icon}</span>
-                <div><div className="font-medium text-sm">{tc.label}</div><div className="text-xs text-gray-500">{tc.desc}</div></div>
+                <div><div className="font-medium text-sm">{tc.label}</div><div className="text-xs text-gray-400">{tc.desc}</div></div>
                 {timeControl === tc.value && <span className="ml-auto text-gold">✓</span>}
               </button>
             ))}
@@ -73,10 +73,10 @@ export default function Lobby() {
         {/* Join Room */}
         <div className="bg-dark-card border border-dark-border rounded-xl p-6 space-y-4">
           <h3 className="text-lg font-semibold flex items-center gap-2"><span className="text-gold">♚</span> Join Room</h3>
-          <p className="text-sm text-gray-500">Enter a room code or paste an invite link</p>
+          <p className="text-sm text-gray-400">Enter a room code or paste an invite link</p>
           <input aria-label="Room code or URL" value={roomCode} onChange={e => setRoomCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleJoin()}
             placeholder="Room code or URL"
-            className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-600 focus:outline-none focus:border-gold/50" />
+            className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-400 focus:outline-none focus:border-gold/50" />
           <button onClick={handleJoin} disabled={!roomCode.trim()}
             className="w-full py-2.5 border border-gold text-gold hover:bg-gold hover:text-black font-semibold rounded-lg transition-all disabled:opacity-30">
             Join Room

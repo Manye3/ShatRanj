@@ -46,6 +46,10 @@ test('signed-out invitation, video consent, reload, checkmate, replay and logout
   await register(b,'Bobby');
   await expect(b).toHaveURL(url);
   await expect(a.getByText('Bobby',{exact:true})).toBeVisible();
+  await click(a,'Offer Draw');
+  await expect(button(b,'Decline')).toBeVisible();
+  await click(a,'Withdraw Draw');
+  await expect(button(b,'Decline')).toHaveCount(0);
   await click(a,'Offer Draw');await click(b,'Decline');
   await expect(button(a,'Offer Draw')).toBeEnabled();
   await click(a,'chat'); await click(b,'chat');

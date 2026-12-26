@@ -1,83 +1,47 @@
 import { toast } from 'sonner'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { LogOut, Menu, X, Cpu, Swords, User as UserIcon } from 'lucide-react'
-import { useState } from 'react'
+import { LogOut, Menu, X } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
 
 export default function Navbar() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
-
+  const toggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => { setOpen(false) }, [pathname])
   const handleLogout = async () => {
     try { await logout(); navigate('/') }
     catch { toast.error('Sign out failed. Please retry.') }
   }
-
+  const links = [['/play-ai','Practice'], ['/lobby','Play Online'], ['/review','Review']]
+  if (user) links.push(['/profile/' + encodeURIComponent(user.username), 'Profile'])
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 h-16 bg-dark-bg/95 backdrop-blur-sm border-b border-dark-border">
-      <div className="max-w-7xl mx-auto h-full px-4 flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2 group">
-          <span className="text-2xl">♛</span>
-          <span className="text-xl font-bold bg-gradient-to-r from-gold to-gold-light bg-clip-text text-transparent">
-            ShatRanj
-          </span>
+    <nav aria-label="Main" className="fixed top-0 inset-x-0 z-50 h-16 bg-dark-bg/95 backdrop-blur-sm border-b border-dark-border"
+      onKeyDown={e => { if (open && e.key === 'Escape') { setOpen(false); toggle.current?.focus() } }}>
+      <div className="max-w-[1200px] mx-auto h-full px-5 flex items-center justify-between">
+        <Link to="/" className="flex items-center gap-2" onClick={() => setOpen(false)}>
+          <span aria-hidden="true" className="text-[2rem] text-gold-light">♞</span>
+          <span className="display text-[1.65rem]">ShatRanj</span>
         </Link>
-
-        {/* Desktop */}
-        <div className="hidden md:flex items-center gap-5">
-          {user && (
-            <>
-              <Link to="/lobby" className="flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors">
-                <Swords size={16} /> Play Online
-              </Link>
-              <Link to="/play-ai" className="flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors">
-                <Cpu size={16} /> vs AI
-              </Link>
-              <Link to={`/profile/${user.username}`} className="flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors">
-                <UserIcon size={16} /> Profile
-              </Link>
-            </>
-          )}
-          {user ? (
-            <div className="flex items-center gap-3 ml-2">
-              <div className="px-3 py-1.5 bg-dark-card border border-dark-border rounded-lg text-sm">
-                <span className="text-gold mr-1">♔</span>
-                {user.username}
-                <span className="text-gray-500 ml-1.5 text-xs">({user.rating})</span>
-              </div>
-              <button onClick={handleLogout} className="p-2 text-gray-500 hover:text-red-400 transition-colors" title="Logout">
-                <LogOut size={16} />
-              </button>
-            </div>
-          ) : (
-            <Link to="/login" className="px-4 py-1.5 bg-gold hover:bg-gold-dark text-black text-sm font-semibold rounded-lg transition-all">
-              Login
-            </Link>
-          )}
-        </div>
-
-        {/* Mobile toggle */}
-        <button aria-label="Navigation menu" aria-expanded={open} className="md:hidden p-2 text-gray-400" onClick={() => setOpen(!open)}>
-          {open ? <X size={20} /> : <Menu size={20} />}
+        <button ref={toggle} aria-label="Navigation menu" aria-controls="navigation-links" aria-expanded={open}
+          className="md:hidden p-2 text-stone-200" onClick={() => setOpen(!open)}>
+          {open ? <X size={22}/> : <Menu size={22}/>}
         </button>
-      </div>
-
-      {/* Mobile menu */}
-      {open && (
-        <div className="md:hidden bg-dark-bg border-b border-dark-border px-4 py-3 space-y-2 animate-fade-in">
-          {user ? (
-            <>
-              <Link to="/lobby" onClick={() => setOpen(false)} className="block py-2 text-gray-400 hover:text-white">Play Online</Link>
-              <Link to="/play-ai" onClick={() => setOpen(false)} className="block py-2 text-gray-400 hover:text-white">vs AI</Link>
-              <Link to={`/profile/${user.username}`} onClick={() => setOpen(false)} className="block py-2 text-gray-400 hover:text-white">Profile</Link>
-              <button onClick={() => { handleLogout(); setOpen(false) }} className="block py-2 text-red-400">Logout</button>
-            </>
-          ) : (
-            <Link to="/login" onClick={() => setOpen(false)} className="block py-2 text-gold">Login</Link>
-          )}
+        <div id="navigation-links" className={(open ? 'flex' : 'hidden') + ' absolute left-0 top-full w-full md:static md:w-auto md:flex flex-col md:flex-row md:items-center gap-2 md:gap-6 bg-dark-bg md:bg-transparent p-5 md:p-0 shadow-lg md:shadow-none text-sm'}>
+          {links.map(([path, title]) =>
+            <NavLink key={path} to={path} onClick={() => setOpen(false)}
+              className={({isActive}) => 'py-2 hover:text-gold-light ' + (isActive ? 'text-gold-light' : 'text-stone-300')}>{title}</NavLink>)}
+          {user ? <div className="flex items-center justify-between gap-3">
+            <span className="max-w-[12rem] md:max-w-[7rem] lg:max-w-[15rem] truncate">{user.username}</span>
+            <span className="text-gold-light font-mono">{user.rating}</span>
+            <button aria-label="Logout" onClick={handleLogout} className="p-2 text-gray-300 hover:text-red-400" title="Logout">
+              <LogOut size={17} />
+            </button>
+          </div> : <Link to="/login" onClick={() => setOpen(false)} className="action !py-2 text-gold-light">Login</Link>}
         </div>
-      )}
+      </div>
     </nav>
   )
 }

@@ -72,11 +72,12 @@ test('provider contract: chat context, ranked retrieval and bounded agent tools'
   t.after(()=>app.close());
   const chat = await app.api('ai/personality/chat',{personalityId:'bob',gameContext:{text:'Can I castle?'}});
   assert.equal(chat.data.message,'Castle reply');
-  const rag = await app.api('ai/coach/explain',{pgn,moveIndex:1});
+  const rag = await app.api('ai/coach/explain',{pgn,moveIndex:1,question:'How does the Sicilian Defense work?'});
   assert.equal(rag.data.mode,'rag');
-  assert.equal(rag.data.retrieval,'vector');
+  assert.equal(rag.data.retrieval,'hybrid');
+  assert.equal(rag.data.references[0].id,'opening-sicilian');
   assert.deepEqual(rag.data.sources,['Sicilian Defense']);
-  const agent = await app.api('ai/coach/explain?agent=true',{pgn,moveIndex:2});
+  const agent = await app.api('ai/coach/explain?agent=true',{pgn,moveIndex:2,question:'Why respond to e4 with c5?'});
   assert.equal(agent.data.mode,'agent');
   assert.deepEqual(agent.data.tools,['engine_evaluator','strategy_retriever']);
   assert.equal(agent.data.analysis,'Analysis');
@@ -110,4 +111,20 @@ test('provider budget includes embeddings and tool calls and stops before sendin
   await provider.chat([]);
   await assert.rejects(provider.chat([]),/limit reached/);
   assert.equal(calls,2);
+});
+
+test('a model response about another ply shows the local facts and a precise reason',async t=>{
+  const provider = createProvider({GEMINI_API_KEY:'test-key'}, async url=>{
+    if (url.pathname.endsWith('embeddings')) throw Error('Opening should use the book');
+    return Response.json({choices:[{message:{content:'Play 7.Qh5.'}}]});
+  });
+  const app = await fixture(undefined,provider);
+  t.after(()=>app.close());
+  const {pgn} = example();
+  const {data} = await app.api('ai/coach/explain',{pgn,moveIndex:1});
+  assert.equal(data.reason,'model response could not be verified');
+  assert.equal(data.mode,'local');
+  assert.match(data.analysis,/1\.\.\.c5/);
+  assert.equal(data.references[0].id,'opening-sicilian');
+  assert.equal(provider.usage().calls,1);
 });

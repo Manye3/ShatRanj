@@ -24,9 +24,9 @@ export default function GameChat({ messages, onSend, username }: Props) {
 
   return (
     <div className="flex flex-col h-64 bg-dark-bg rounded-lg border border-dark-border">
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2">
+      <div ref={scrollRef} role="log" aria-label="Chat messages" className="flex-1 overflow-y-auto p-3 space-y-2">
         {messages.length === 0 ? (
-          <p className="text-gray-600 text-sm text-center mt-8">No messages yet. Say hi!</p>
+          <p className="text-gray-400 text-sm text-center mt-8">No messages yet. Say hi!</p>
         ) : (
           messages.map((msg, i) => (
             <div key={i} className="text-sm break-words">
@@ -44,7 +44,7 @@ export default function GameChat({ messages, onSend, username }: Props) {
           onChange={e => setText(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && handleSend()}
           placeholder="Type a message..."
-          className="flex-1 bg-dark-card border border-dark-border rounded px-3 py-1.5 text-sm text-white placeholder:text-gray-600 focus:outline-none focus:border-gold/40"
+          className="min-w-0 flex-1 bg-dark-card border border-dark-border rounded px-3 py-1.5 text-sm text-white placeholder:text-gray-400 focus:outline-none focus:border-gold/40"
         />
         <button aria-label="Send message" onClick={handleSend} className="p-2 text-gold hover:text-gold-light transition-colors">
           <Send size={16} />

@@ -6,11 +6,12 @@
   },
   "scripts": {
     "setup": "npm ci --prefix server && npm ci --prefix client",
-    "lint": "oxlint server client/src tests playwright.config.cjs --deny-warnings",
+    "lint": "oxlint server shared client/src tests playwright.config.cjs --deny-warnings",
     "typecheck": "npm run typecheck --prefix client",
     "build": "npm run build --prefix client",
     "test": "node --test server/test/*.test.js",
     "test:e2e": "playwright test",
+    "evaluate": "node server/evaluation/run.js",
     "benchmark": "node server/test/benchmark.js",
     "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e"
   },

@@ -1,0 +1,50 @@
+[
+  [
+    "c4 e5 Nc3 Nf6 g3",
+    "opening-english"
+  ],
+  [
+    "d4 f5 g3 Nf6 Bg2",
+    "opening-dutch"
+  ],
+  [
+    "e4 e5 Nc3 Nf6 Bc4",
+    "opening-vienna"
+  ],
+  [
+    "d4 Nf6 c4 e6 g3 d5 Bg2",
+    "opening-catalan"
+  ],
+  [
+    "d4 Nf6 c4 e6 Nf3 b6 g3",
+    "opening-queens-indian"
+  ],
+  [
+    "d4 Nf6 c4 g6 Nc3 Bg7 e4",
+    "opening-kings-indian"
+  ],
+  [
+    "When the defender cannot escape a rook check because its own pawns block the king, what is the pattern?",
+    "tactic-back-rank"
+  ],
+  [
+    "An unprotected piece can be taken for free. What mistake did I make?",
+    "mistake-hanging-pieces"
+  ],
+  [
+    "I keep running out of seconds in the last few moves. How should I handle the clock?",
+    "mistake-time-trouble"
+  ],
+  [
+    "Why does a piece get stronger after another piece moves out of its line of attack?",
+    "tactic-discovered-attack"
+  ],
+  [
+    "There is no opposing pawn ahead of this pawn or on either adjacent file. How can I use it?",
+    "endgame-passed-pawns"
+  ],
+  [
+    "If there are only a few pieces left, is there an exact database for the correct result and perfect play?",
+    "endgame-tablebase"
+  ]
+]

@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 interface Props {
   onResign: () => void
+  onWithdrawDraw: () => void
   onOfferDraw: () => void
   onAcceptDraw: () => void
   onDeclineDraw: () => void
@@ -11,7 +12,7 @@ interface Props {
   gameOver: boolean
 }
 
-export default function GameControls({ onResign, onOfferDraw, onAcceptDraw, onDeclineDraw, drawOfferedToMe, myDrawOffered, gameOver }: Props) {
+export default function GameControls({ onResign, onWithdrawDraw, onOfferDraw, onAcceptDraw, onDeclineDraw, drawOfferedToMe, myDrawOffered, gameOver }: Props) {
   const [confirmResign, setConfirmResign] = useState(false)
 
   if (gameOver) return null
@@ -55,11 +56,10 @@ export default function GameControls({ onResign, onOfferDraw, onAcceptDraw, onDe
             <Flag size={14} /> Resign
           </button>
           <button
-            onClick={onOfferDraw}
-            disabled={myDrawOffered}
+            onClick={myDrawOffered ? onWithdrawDraw : onOfferDraw}
             className="flex items-center gap-1.5 px-3 py-2 bg-dark-card border border-dark-border rounded-lg text-sm text-gray-400 hover:text-gold hover:border-gold/30 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Handshake size={14} /> {myDrawOffered ? 'Draw Offered' : 'Offer Draw'}
+            <Handshake size={14} /> {myDrawOffered ? 'Withdraw Draw' : 'Offer Draw'}
           </button>
         </div>
       )}

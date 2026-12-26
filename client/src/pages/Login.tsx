@@ -54,7 +54,7 @@ export default function Login() {
         {/* Tabs */}
         <div className="flex mb-6 bg-dark-bg rounded-lg p-1">
           {(['login', 'register'] as const).map(t => (
-            <button key={t} onClick={() => setTab(t)}
+            <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}
               className={`flex-1 py-2 rounded-md text-sm font-medium transition-all ${tab === t ? 'bg-gold text-black' : 'text-gray-400 hover:text-white'}`}>
               {t === 'login' ? 'Sign In' : 'Sign Up'}
             </button>
@@ -65,18 +65,18 @@ export default function Login() {
           <div>
             <label htmlFor="username" className="block text-sm text-gray-400 mb-1">Username</label>
             <input required maxLength={20} id="username" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} placeholder="Enter username"
-              className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-600 focus:outline-none focus:border-gold/50" />
+              className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-400 focus:outline-none focus:border-gold/50" />
           </div>
           <div>
             <label htmlFor="password" className="block text-sm text-gray-400 mb-1">Password</label>
             <input required id="password" autoComplete={tab === 'login' ? 'current-password' : 'new-password'} type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter password"
-              className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-600 focus:outline-none focus:border-gold/50" />
+              className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-400 focus:outline-none focus:border-gold/50" />
           </div>
           {tab === 'register' && (
             <div>
               <label htmlFor="confirm" className="block text-sm text-gray-400 mb-1">Confirm Password</label>
               <input id="confirm" required autoComplete="new-password" type="password" value={confirmPw} onChange={e => setConfirmPw(e.target.value)} placeholder="Confirm password"
-                className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-600 focus:outline-none focus:border-gold/50" />
+                className="w-full px-3 py-2.5 bg-dark-bg border border-dark-border rounded-lg text-white text-sm placeholder:text-gray-400 focus:outline-none focus:border-gold/50" />
             </div>
           )}
           {tab === 'register' && <p className="text-xs text-gray-300">

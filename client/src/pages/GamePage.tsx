@@ -13,6 +13,16 @@ import VideoChat from '@/components/game/VideoChat'
 import { toast } from 'sonner'
 import { useState, useEffect } from 'react'
 
+function Countdown({until}: {until:number}) {
+  const [now, setNow] = useState(() => performance.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(performance.now()), 500)
+    return () => window.clearInterval(timer)
+  }, [])
+  const left = Math.max(0, Math.ceil((until - now) / 1000))
+  return <span className="font-mono" role="timer">{Math.floor(left / 60)}:{String(left % 60).padStart(2,'0')}</span>
+}
+
 export default function GamePage() {
   const { roomId } = useParams<{ roomId: string }>()
   const { user, loading } = useAuth()
@@ -43,11 +53,13 @@ export default function GamePage() {
       <div className="bg-dark-card border border-dark-border rounded-xl p-8 text-center max-w-md animate-fade-in">
         <div className="w-10 h-10 border-2 border-gold border-t-transparent rounded-full animate-spin mx-auto mb-4" />
         <h3 className="text-lg font-semibold mb-2">Waiting for opponent</h3>
-        <p className="text-sm text-gray-500 mb-4">Share this room code with your friend:</p>
+        <p className="text-sm text-gray-400 mb-4">Share this code with a friend.</p>
         <div className="bg-dark-bg border border-gold/30 rounded-lg p-3 mb-4">
           <span data-testid="room-code" className="text-gold font-mono text-xl">{roomId}</span>
         </div>
-        <button className="text-gold mr-4" onClick={async () => {
+        {game.expiresAt && <p className="text-sm text-gray-300 mb-3">Room expires in <Countdown until={game.expiresAt}/></p>}
+        {!game.connected && <p role="status">Reconnecting…</p>}
+        <button className="text-gold mr-4 py-2" onClick={async () => {
           try { await navigator.clipboard.writeText(window.location.href); toast.success('Link copied') }
           catch { toast.error('Copy the room code or browser address instead.') }
         }}>Copy Link</button>
@@ -78,8 +90,8 @@ export default function GamePage() {
         <div className="flex flex-col items-center gap-2 flex-1">
           {/* Top player */}
           <div className="w-full max-w-[560px] flex items-center gap-3">
-            <div className="flex-1"><PlayerCard username={topName} rating={topRating} color={topColor} isActive={game.turn === topColor} /></div>
-            <ChessClock timeMs={topClockMs} isActive={game.turn === topColor && !game.isGameOver} />
+            <div className="flex-1 min-w-0"><PlayerCard username={topName} rating={topRating} color={topColor} isActive={game.turn === topColor} /></div>
+            <ChessClock at={game.clocks.at} timeMs={topClockMs} isActive={game.turn === topColor && game.active} />
           </div>
 
           <ChessBoard
@@ -94,8 +106,8 @@ export default function GamePage() {
 
           {/* Bottom player */}
           <div className="w-full max-w-[560px] flex items-center gap-3">
-            <div className="flex-1"><PlayerCard username={bottomName} rating={bottomRating} color={bottomColor} isActive={game.turn === bottomColor} /></div>
-            <ChessClock timeMs={bottomClockMs} isActive={game.turn === bottomColor && !game.isGameOver} />
+            <div className="flex-1 min-w-0"><PlayerCard username={bottomName} rating={bottomRating} color={bottomColor} isActive={game.turn === bottomColor} /></div>
+            <ChessClock at={game.clocks.at} timeMs={bottomClockMs} isActive={game.turn === bottomColor && game.active} />
           </div>
         </div>
 
@@ -103,12 +115,12 @@ export default function GamePage() {
         <div className="w-full lg:w-80 space-y-3">
           {!game.connected && <p role="status">Reconnecting…</p>}
           {game.settling && <p role="status">Saving result…</p>}
-          {game.offline && game.active && <p role="status">Opponent disconnected. Waiting for them to return…</p>}
+          {game.offlineUntil && game.active && <p>Opponent disconnected. Time to rejoin <Countdown until={game.offlineUntil}/></p>}
           <div className="flex bg-dark-card border border-dark-border rounded-lg p-1">
             {(['moves', 'chat', 'video'] as const).map(t => (
-              <button key={t} onClick={() => setTab(t)}
+              <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}
                 className={`flex-1 py-1.5 rounded text-xs font-medium transition-all capitalize ${
-                  tab === t ? 'bg-gold text-black' : 'text-gray-500 hover:text-gray-300'
+                  tab === t ? 'bg-gold text-black' : 'text-gray-400 hover:text-gray-300'
                 }`}>{t}</button>
             ))}
           </div>
@@ -120,6 +132,7 @@ export default function GamePage() {
           <GameControls
             onResign={game.resign}
             onOfferDraw={game.offerDraw}
+            onWithdrawDraw={game.withdrawDraw}
             onAcceptDraw={game.acceptDraw}
             onDeclineDraw={game.declineDraw}
             drawOfferedToMe={game.drawOfferedToMe}
@@ -129,8 +142,9 @@ export default function GamePage() {
         </div>
       </div>
 
-      {game.isGameOver && game.gameOverData && (
+      {game.isGameOver && game.gameOverData && game.round && (
         <GameOverModal
+          round={game.round}
           data={game.gameOverData}
           playerColor={game.playerColor}
           onRematch={game.requestRematch}

@@ -129,6 +129,10 @@ function play(room, color, event, data, now, chess) {
       requireRule(!room.draw, 'A draw offer is already pending');
       room.draw = color;
       break;
+    case 'withdrawDraw':
+      requireRule(room.draw === color, 'No current draw offer');
+      room.draw = null;
+      break;
     case 'acceptDraw':
     case 'declineDraw':
       requireRule(room.draw === other(color), 'No current draw offer');
@@ -144,6 +148,7 @@ function snapshot(room, now, full = true) {
   const times = clocks(room, now);
   return {
     roomId: room.id, round: room.round, revision: room.revision, phase: room.phase,
+    expiresIn: remaining(room.expires, now),
     white: info(room.players.w), black: info(room.players.b), timeControl: room.timeControl,
     turn: room.turn, whiteTimeMs: times.w, blackTimeMs: times.b, draw: room.draw,
     rematch: room.votes, fen: room.fen, ply: room.ply, last: room.last,

@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { memo, useState, useMemo, useRef, useEffect } from 'react'
 import { Chessboard } from 'react-chessboard'
 import { Chess, type Square } from 'chess.js'
 
@@ -12,7 +12,7 @@ interface Props {
   isPlayerTurn: boolean
 }
 
-export default function ChessBoard({ fen, playerColor, onMoveMade, lastMove, isCheck, gameOver, isPlayerTurn }: Props) {
+function ChessBoard({ fen, playerColor, onMoveMade, lastMove, isCheck, gameOver, isPlayerTurn }: Props) {
   const [selectedSq, setSelectedSq] = useState<Square | null>(null)
   const [legalMoves, setLegalMoves] = useState<Square[]>([])
   const [promotion, setPromotion] = useState<{ from: Square; to: Square } | null>(null)
@@ -135,8 +135,8 @@ export default function ChessBoard({ fen, playerColor, onMoveMade, lastMove, isC
         boardOrientation={playerColor === 'b' ? 'black' : 'white'}
         boardWidth={boardWidth}
         customSquareStyles={customSquareStyles}
-        customDarkSquareStyle={{ backgroundColor: '#779556' }}
-        customLightSquareStyle={{ backgroundColor: '#ebecd0' }}
+        customDarkSquareStyle={{ backgroundColor: '#927057' }}
+        customLightSquareStyle={{ backgroundColor: '#ead9bc' }}
         animationDuration={200}
         arePiecesDraggable={isPlayerTurn && !gameOver}
       />
@@ -168,3 +168,5 @@ export default function ChessBoard({ fen, playerColor, onMoveMade, lastMove, isC
     </div>
   )
 }
+
+export default memo(ChessBoard)

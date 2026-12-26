@@ -50,6 +50,7 @@ test('replica set: sessions, two-player game, restart, reconnect, rematch and lo
   const { roomId } = await send(a,'createRoom',{timeControl:'3+2'});
   assert.equal((await b.sendAction('joinRoom',{roomId})).ok,false);
   await send(a,'joinRoom',{roomId});
+  assert.ok(a.state.expiresIn > 0 && a.state.expiresIn <= 600000);
   await send(b,'joinRoom',{roomId});
   await until(()=>a.state.phase==='active');
   assert.equal(a.state.white.username,'Ada');
