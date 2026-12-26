@@ -1,3 +1,4 @@
+const { observation } = require('../training/coach');
 const { parentPort } = require('node:worker_threads');
 const { Chess } = require('chess.js');
 const { evaluateBoard, computeBestMove } = require('../../shared/engine.mts');
@@ -31,7 +32,7 @@ function run({ fen, level, pgn, moveIndex }) {
       (move.captured ? ', capturing a ' + pieces[move.captured] : '') +
       (move.promotion ? ' and promoting to a ' + pieces[move.promotion] : '') + '.';
     return {
-      label, sequence, opening, fact, before: move.before, after: move.after, from: move.from, to: move.to,
+      label, sequence, opening, fact, observation: observation(after,move), before: move.before, after: move.after, from: move.from, to: move.to,
       scoreBefore: evaluateBoard(before), scoreAfter: evaluateBoard(after),
       checkmate: after.isCheckmate(), check: after.isCheck(),
     };

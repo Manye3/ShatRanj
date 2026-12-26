@@ -5,6 +5,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "package:release": "node server/ops/package.js",
+    "preflight": "node server/ops/preflight.js",
+    "probe": "node server/ops/probe.js",
     "start": "node server/server.js",
     "setup": "npm ci --prefix server && npm ci --prefix client",
     "lint": "oxlint server shared client/src tests playwright.config.cjs --deny-warnings",
@@ -12,7 +15,9 @@
     "build": "npm run build --prefix client",
     "test": "node --test server/test/*.test.js",
     "test:e2e": "playwright test",
+    "evaluate:coach": "node server/evaluation/coach.js",
     "evaluate": "node server/evaluation/run.js",
+    "recovery:release": "node server/test/recovery.js --packaged",
     "recovery": "node server/test/recovery.js",
     "benchmark": "node server/test/benchmark.js",
     "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e"

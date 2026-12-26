@@ -113,12 +113,17 @@ test('training only analyzes completed personal games, conceals answers and save
 test('optional commentary receives the verified line only and falls back on invented notation',async()=>{
   const puzzle={fen:new Chess().fen(),line:['e4'],theme:'Quiet move',opponent:'private'};
   const ai = aiService({model:'fixture',chat:async messages=>{
-    assert.deepEqual(Object.keys(JSON.parse(messages[1].content)),['fen','line','theme']);
-    return 'The pawn contests the center.';
+    assert.deepEqual(Object.keys(JSON.parse(messages[1].content)),['fen','line','theme','choices']);
+    return '2';
   }});
   assert.equal((await ai.lesson(puzzle,'local')).mode,'live');
   const invalid = aiService({model:'fixture',chat:async ()=>'Try 1. d4 instead.'});
-  assert.equal((await invalid.lesson(puzzle,'local')).analysis,'local');
+  assert.equal((await invalid.lesson(puzzle,'local')).mode,'local');
+  const contradiction = aiService({model:'fixture',chat:async ()=>'The first move is a sacrifice to force a draw.'});
+  const rejected = await contradiction.lesson(puzzle,'local');
+  assert.equal(rejected.mode,'local');
+  assert.doesNotMatch(rejected.analysis,/sacrifice|draw/);
+  assert.match(rejected.analysis,/legal moves/);
 });
 
 test('offline commentary identifies the supporting piece from the resulting board',()=>{

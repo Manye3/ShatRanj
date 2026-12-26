@@ -1,3 +1,4 @@
+const { comparison } = require('./coach');
 const { Chess } = require('chess.js');
 const names = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const day = 86400000;
@@ -20,8 +21,9 @@ function lesson(row) {
     board.isCheckmate() ? ' The king has no escape and no legal reply can stop the check.' :
     ' Compare the replies in the two lines.';
   const fact = action + promotion + ending + detail;
-  return { ...p, fact, engine: row.engine, scanNodes: row.scanNodes, confirmNodes: row.confirmNodes,
-    game: row.game, id: row._id, due: row.due, outcome: row.history.at(-1).outcome };
+  const outcome = row.history.at(-1).outcome;
+  return { ...p, fact, guidance: p.original?.length ? comparison(p, outcome) : undefined, engine: row.engine, scanNodes: row.scanNodes, confirmNodes: row.confirmNodes,
+    game: row.game, id: row._id, due: row.due, outcome };
 }
 
 function card(row) {
@@ -54,7 +56,7 @@ function update(row, body, now) {
   const interval = [1, 3, 7, 14, 30][Math.min(4, streak)];
   return {
     $inc: { ...inc, sessions: 1 },
-    $set: { lastAt: now, streak, due: new Date(now.getTime() + interval * day), misses: 0, hinted: false },
+    $set: { firstPractice: row.firstPractice || (row.sessions ? row.history?.[0]?.at : now), lastAt: now, streak, due: new Date(now.getTime() + interval * day), misses: 0, hinted: false },
     $push: { history: { $each: [{ outcome, at: now }], $slice: -20 } },
   };
 }

@@ -2,6 +2,7 @@ const router = require('express').Router();
 const Study = require('../models/Study');
 const { limit } = require('../middleware/limits');
 const { card, lesson, update, progress } = require('../training/practice');
+const { analysisVersion, insights } = require('../training/insights');
 const { recent } = require('../training/queue');
 
 router.use(async (req, res, next) => {
@@ -9,6 +10,16 @@ router.use(async (req, res, next) => {
   if (!user) return res.status(401).json({ message: 'Sign in to access your training' });
   req.player = user.id;
   next();
+});
+
+router.get('/insights', async (req, res) => {
+  const rows = await Study.find({ player: req.player, analysisVersion })
+    .sort({ playedAt: -1, game: -1 }).limit(20)
+    .select('playedAt turns choices puzzle.theme firstPractice history sessions').lean();
+  res.json(insights(rows.map(row => ({
+    ...row, theme: row.puzzle?.theme,
+    firstPractice: row.firstPractice || (row.sessions === row.history.length ? row.history[0]?.at : null),
+  }))));
 });
 
 router.get('/', async (req, res) => {

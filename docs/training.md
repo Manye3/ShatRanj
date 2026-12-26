@@ -9,7 +9,7 @@
 
 ## Why the engine runs after play
 
-The training service only accepts an authenticated request to scan finished games. The client cannot submit a position or choose another player's ID. A scan checks up to three unreviewed records among the latest twelve completed games with moves. It inspects up to the last forty turns for the signed-in side. A unique index on player and game stores one analysis, including games without a suitable puzzle. This keeps engine work off the move and settlement paths.
+The training service only accepts an authenticated request to scan finished games. The client cannot submit a position or choose another player's ID. A scan checks up to three records needing analysis among the latest twelve completed games with moves. It inspects up to the last forty turns for the signed-in side. A unique index on player and game stores one analysis, including games without a suitable puzzle. This keeps engine work off the move and settlement paths.
 
 The single-process queue admits up to eight distinct players. One isolated process loads the single-threaded Stockfish 18 Lite WebAssembly build for one game. Each job has a 45-second limit. Completed analyses persist across restarts. Interrupted work can be submitted again. Queue state is in memory. For higher traffic, move the queue to durable workers and add backpressure based on observed wait time.
 
@@ -19,7 +19,7 @@ The [analyzer](../server/training/analyze.js) compares two root moves at a nomin
 
 The first missed mate in one found in reverse chronological order takes priority. Otherwise the system selects the largest eligible loss. The engine preference must be at least 110 centipawns above the second choice or the second choice must allow a forced loss by mate. The chosen move must score at least −100 centipawns and improve on the played centipawn score by at least 160. A shallow search can miss a defense. These thresholds cannot prove that a winning move is unique.
 
-The server replays up to six plies of both lines with chess.js. It accepts the stored first move or any legal immediate mate. Other legal alternatives are described as different from the engine line. Only the opening position and exercise metadata are returned before an attempt. After completion, players can compare moves and optionally ask for model commentary. Only the position, line and theme are shared with the configured provider. Model prose is advisory. It cannot change the solution, the rating or the practice history.
+The server replays up to six plies of both lines with chess.js. It accepts the stored first move or any legal immediate mate. Other legal alternatives are described as different from the engine line. Only the opening position and exercise metadata are returned before an attempt. After completion, players can compare moves and request a follow-up question. A configured model receives the position, line, theme and a short list of questions. Only a valid selection number is accepted. The application calculates the answer from the board and can show a question without a model. See [progress metrics and coaching](progress.md) for the tracking window and the scope of the model checks.
 
 ## Measuring progress
 

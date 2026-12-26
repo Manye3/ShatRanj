@@ -63,8 +63,11 @@ function TrainingPlan({member}:{member:boolean}) {
   return <div className="max-w-[1060px] mx-auto px-4 sm:px-6 py-8">
     <div className="mb-6 flex justify-between gap-4 flex-wrap items-center">
       <h1 className="display text-[clamp(2.2rem,5vw,3.6rem)] leading-tight">{member ? 'Your training' : 'Tactics training'}</h1>
+      <div className="flex flex-wrap items-center gap-4">
+      <Link className="action" to="/progress">{member ? 'View progress' : 'Explore sample progress'}</Link>
       {!member ? <Link className="text-gold-light" to="/login?next=training">Sign in for personal lessons</Link> :
         !pending && !complete && !!data?.remaining && <button className="action primary" onClick={scan}>Analyze my games</button>}
+      </div>
     </div>
     {!member ? <TrainingBoard key={refresh} initial={example} onNext={reload} onComplete={()=>{}}/> :
       failed ? <p role="alert">Training could not sync. Check your connection and sign-in. <button className="action" onClick={reload}>Retry</button></p> :
@@ -82,7 +85,7 @@ function TrainingPlan({member}:{member:boolean}) {
           </div>}
         {!complete && <>
           <Progress data={data}/>
-          <p className="text-sm mt-5 leading-relaxed text-stone-400">Each scan checks up to three unreviewed games among your last twelve completed online games with moves. Stockfish considers your last forty turns per game. Close alternatives are skipped. Scores depend on the search budget.</p>
+          <p className="text-sm mt-5 leading-relaxed text-stone-400">Each scan checks up to three games needing analysis among your last twelve completed online games with moves. Stockfish considers your last forty turns per game. Close alternatives are skipped. Scores depend on the search budget.</p>
         </>}
       </>}
   </div>

@@ -41,6 +41,7 @@ jobs:
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run verify
       - run: npm run evaluate
+      - run: npm run evaluate:coach
       - name: Install backup tools for the recovery drill
         working-directory: ${{ runner.temp }}
         run: |
@@ -49,4 +50,9 @@ jobs:
           echo "20f43dcaa37f5a4841ac5a91da685a488a5ebbd81113c018e25a6b544cc350ea  tools.tgz" | sha256sum -c -
           tar -xzf tools.tgz "$tools/bin/mongodump" "$tools/bin/mongorestore"
           echo "$PWD/$tools/bin" >> "$GITHUB_PATH"
-      - run: npm run recovery
+      - name: Rehearse the production package
+        run: |
+          npm run package:release
+          id=$(node -p "require('./server/config/release').fingerprint(true)")
+          npm ci --omit=dev --prefix "dist/releases/$id/server"
+          npm run recovery:release

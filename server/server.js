@@ -1,5 +1,6 @@
 require('dotenv').config({ quiet: true });
 const express = require('express');
+const { preflight } = require('./config/preflight');
 const release = require('./config/release');
 const https = require('node:https');
 const http = require('node:http');
@@ -20,18 +21,22 @@ const { limit } = require('./middleware/limits');
 
 async function start(config = settings(), provider = createProvider(process.env)) {
   const app = express();
-  const revision = release.fingerprint(config.serveClient);
+  const { revision } = preflight(config, config.expectedRevision);
+  const certificateExpiry = config.tls && new (require('node:crypto').X509Certificate)(config.tls.cert).validToDate;
   const server = config.tls ? https.createServer(config.tls, app) : http.createServer(app);
   let requests = 0, errors = 0;
   const training = app.locals.training = queue();
   let ready = false;
   const available = () => ready && mongoose.connection.readyState === 1;
+  if (config.proxy) app.set('trust proxy',config.proxy);
+  const isTrustedTransport = req => !config.proxy ||
+    (app.get('trust proxy fn')(req.socket.remoteAddress, 0) && req.headers['x-forwarded-proto'] === 'https');
   const allowed = origin => !origin || origin === config.client;
   const corsOptions = { origin: config.client, credentials: true };
   const parseCookies = cookieParser();
   const io = new Server(server, {
     cors: corsOptions, maxHttpBufferSize: 32768,
-    allowRequest: (req, cb) => cb(null, allowed(req.headers.origin)),
+    allowRequest: (req, cb) => cb(null, isTrustedTransport(req) && allowed(req.headers.origin)),
   });
   io.engine.use(parseCookies);
   app.disable('x-powered-by');
@@ -39,6 +44,9 @@ async function start(config = settings(), provider = createProvider(process.env)
   app.locals.engine = engineQueue();
   app.locals.ai = aiService(provider);
   app.use((req, res, next) => {
+    if (config.production && !isTrustedTransport(req) && !['/api/health','/api/ready'].includes(req.path)) {
+      return res.status(403).json({message:'HTTPS required'});
+    }
     requests++;
     res.once('finish', () => { if (res.statusCode >= 500) errors++; });
     if (config.production) res.set('Strict-Transport-Security', 'max-age=31536000');
@@ -54,11 +62,13 @@ async function start(config = settings(), provider = createProvider(process.env)
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', revision, rated: available(), uptime: process.uptime() }));
   app.get('/api/ready', (_req, res) => res.status(available() ? 200 : 503).json({ rated: available() }));
   release.monitor(app, config, () => ({
-    revision, ready: available(), uptime: process.uptime(), rssBytes: process.memoryUsage().rss,
+    revision, certificateExpiry, ready: available(), uptime: process.uptime(), rssBytes: process.memoryUsage().rss,
     sockets: io.engine.clientsCount, requests, errors, rooms: rooms.metrics(),
     training: training.metrics(), coaching: provider ? provider.usage?.() || 'configured' : 'offline',
   }));
   app.use('/api', limit(300, 60000));
+  const sample = require('./training/example')();
+  app.get('/api/training/example', (_req,res) => res.json(sample));
   app.use('/api/ai', require('./routes/aiRoutes'));
   app.use('/api', (_req, res, next) => available() ? next() :
     res.status(503).json({ message: 'Accounts and online matches are offline. Guest bot games are available.' }));
@@ -93,7 +103,12 @@ async function start(config = settings(), provider = createProvider(process.env)
     server.listen(config.port, config.host, resolve);
   });
 
-  async function close() {
+  let closing;
+  function close() {
+    closing ??= drain();
+    return closing;
+  }
+  async function drain() {
     ready = false;
     await Promise.all([rooms.close(), training.close()]);
     await app.locals.engine.close();

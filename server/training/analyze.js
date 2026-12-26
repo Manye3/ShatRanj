@@ -52,11 +52,21 @@ function variation(fen, moves) {
   });
 }
 
-function candidate([best, second], played) {
-  if (!best || best.moves[0] === played) return false;
+function clearChoice([best, second]) {
+  if (!best) return false;
   if (best.unit === 'mate') return best.value === 1;
   if (!second || best.value < -100 || second.moves[0] === best.moves[0]) return false;
   return second.unit === 'mate' ? second.value < 0 : best.value - second.value >= 110;
+}
+
+function candidate(lines, played) {
+  return clearChoice(lines) && lines[0].moves[0] !== played;
+}
+
+function themeOf(san) {
+  if (san.endsWith('#')) return 'Mate in one';
+  if (san.includes('x')) return 'Capture';
+  return san.includes('+') ? 'Check' : 'Quiet move';
 }
 
 async function analyze(pgn, color) {
@@ -64,20 +74,31 @@ async function analyze(pgn, color) {
   chess.loadPgn(pgn);
   const turns = chess.history({ verbose: true }).filter(move => move.color === color).slice(-maxTurns);
   const search = await stockfish();
+  const counts = new Map();
   let puzzle, largest = 0;
   for (const move of turns.reverse()) {
     const fen = move.before;
     const scan = await search(fen, scanNodes);
-    if (!candidate(scan, move.lan)) continue;
+    if (!clearChoice(scan)) continue;
     const confirmed = await search(fen, confirmNodes);
-    if (!candidate(confirmed, move.lan)) continue;
+    if (!clearChoice(confirmed)) continue;
     const [best] = confirmed;
-    const [played] = await search(fen, confirmNodes, move.lan);
-    if (!played || played.moves[0] !== move.lan) continue;
     const line = variation(fen, best.moves);
     const mate = line[0].endsWith('#');
     if (best.unit === 'mate' && !mate) continue;
-    if (mate && move.san.endsWith('#')) continue;
+    // Measure every confirmed choice, even when the player found it. The
+    // stricter puzzle threshold below only selects the exercise to present.
+    const theme = themeOf(line[0]);
+    if (!counts.has(theme)) counts.set(theme, { theme, chances: 0, found: 0 });
+    const count = counts.get(theme);
+    count.chances++;
+    if (!candidate(confirmed, move.lan) || move.san.endsWith('#')) {
+      count.found++;
+      continue;
+    }
+    if (largest === Infinity) continue;
+    const [played] = await search(fen, confirmNodes, move.lan);
+    if (!played || played.moves[0] !== move.lan) continue;
     if (!mate && (played.unit !== 'cp' || best.value - played.value < 160)) continue;
     const loss = mate ? Infinity : best.value - played.value;
     if (loss <= largest) continue;
@@ -87,12 +108,10 @@ async function analyze(pgn, color) {
       fen, color, turn: Number(fen.split(' ')[5]), mate, answer: best.moves[0],
       line, original: variation(fen, played.moves), perspective: color === 'w' ? 'White' : 'Black',
       best: { unit, value }, played: { unit: played.unit, value: played.value },
-      theme: mate ? 'Missed mate' : line[0].includes('x') ? 'Capture' :
-        line[0].includes('+') ? 'Check' : 'Quiet move',
+      theme: mate ? 'Missed mate' : theme,
     };
-    if (mate) break;
   }
-  return { engine, scanNodes, confirmNodes, turns: turns.length, puzzle };
+  return { engine, scanNodes, confirmNodes, turns: turns.length, choices: [...counts.values()], puzzle };
 }
 
-module.exports = { analyze, candidate, parseLines, variation };
+module.exports = { analyze, candidate, parseLines, variation, themeOf };

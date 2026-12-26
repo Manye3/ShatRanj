@@ -1,3 +1,4 @@
+const { isIP } = require('node:net');
 const { readFileSync } = require('node:fs');
 const { randomBytes } = require('node:crypto');
 
@@ -19,13 +20,17 @@ function settings(env = process.env) {
   if (!!env.TLS_KEY_FILE !== !!env.TLS_CERT_FILE) throw Error('Both TLS files are required');
   const tls = env.TLS_KEY_FILE && { key: readFileSync(env.TLS_KEY_FILE), cert: readFileSync(env.TLS_CERT_FILE) };
   if (tls && origin.protocol !== 'https:') throw Error('Use an HTTPS client with TLS');
+  const proxy = env.TRUSTED_PROXY_IP?.trim();
+  if (proxy && (!isIP(proxy) || tls)) throw Error('Configure either direct TLS or one trusted proxy IP');
+  if (production && !tls && !proxy) throw Error('Set both TLS files or TRUSTED_PROXY_IP for an HTTPS ingress');
+  if (env.SERVE_CLIENT && !['true','false'].includes(env.SERVE_CLIENT)) throw Error('SERVE_CLIENT must be true or false');
   const metricsToken = env.METRICS_TOKEN?.trim();
   if (metricsToken && (metricsToken.length < 32 || metricsToken === secret))
     throw Error('Use a separate monitoring token of at least 32 characters');
   return {
-    tls, metricsToken, serveClient: env.SERVE_CLIENT === 'true',
+    tls, proxy, expectedRevision: env.EXPECTED_REVISION, metricsToken, serveClient: env.SERVE_CLIENT === 'true',
     client, production, mongo, port, secret: secret || randomBytes(32).toString('hex'),
-    host: env.HOST || (production ? '0.0.0.0' : '127.0.0.1'),
+    host: env.HOST || (production && !proxy ? '0.0.0.0' : '127.0.0.1'),
   };
 }
 module.exports = settings;

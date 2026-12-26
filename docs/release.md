@@ -1,6 +1,13 @@
-# Personal training and single-instance hosting
+# Personal progress, coaching and release checks
 
 **Local release candidate** · No public deployment is linked.
+
+## New in this candidate
+
+- A [progress dashboard](progress.md) compares real-game choices with practice results. Guests see a labeled fictional sample. Existing studies can acquire the new measurements without losing attempts.
+- Board explanations cover both the engine and played lines. The puzzle coach can ask a model to select a question. Server-computed facts supply every answer. Review commentary remains optional and advisory.
+- A release packager, preflight, HTTPS monitor and optional previous-build rollback extend the deployment rehearsal. Production startup requires direct TLS or an explicitly trusted proxy IP. Check [configuration](operations.md) before upgrading.
+- The workflow tests the packaged runtime with production dependencies. It does not automatically publish a release.
 
 ## What to try
 
@@ -28,6 +35,7 @@ Run these commands from a fresh installation with the [test prerequisites](../RE
 ```sh
 npm run verify
 npm run evaluate
+npm run evaluate:coach
 npm run recovery
 npm run benchmark -- --training
 ```

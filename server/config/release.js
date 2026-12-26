@@ -7,7 +7,8 @@ const root = path.resolve(__dirname, '../..');
 const dist = path.join(root, 'client/dist');
 
 // Identify the running code, including uncommitted edits, without requiring Git.
-function fingerprint(serveClient) {
+function fingerprint(serveClient, base = root) {
+  const assets = path.join(base, 'client/dist');
   const hash = createHash('sha256');
   function add(dir) {
     for (const name of fs.readdirSync(dir).sort()) {
@@ -15,16 +16,16 @@ function fingerprint(serveClient) {
       const file = path.join(dir, name);
       const stat = fs.lstatSync(file);
       if (stat.isDirectory()) add(file);
-      if (!stat.isFile() || (!file.startsWith(dist) && !/\.(js|json|mts)$/.test(file))) continue;
-      hash.update(path.relative(root, file).split(path.sep).join('/') + '\0');
+      if (!stat.isFile() || (!file.startsWith(assets) && !/\.(js|json|mts)$/.test(file))) continue;
+      hash.update(path.relative(base, file).split(path.sep).join('/') + '\0');
       hash.update(createHash('sha256').update(fs.readFileSync(file)).digest());
     }
   }
-  add(path.join(root, 'server'));
-  add(path.join(root, 'shared'));
+  add(path.join(base, 'server'));
+  add(path.join(base, 'shared'));
   if (serveClient) {
-    fs.accessSync(path.join(dist, 'index.html'));
-    add(dist);
+    fs.accessSync(path.join(assets, 'index.html'));
+    add(assets);
   }
   return hash.digest('hex').slice(0, 16);
 }

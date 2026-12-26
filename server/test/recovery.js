@@ -7,7 +7,8 @@ const { request } = require('node:https');
 const { once } = require('node:events');
 const { createServer } = require('node:net');
 const { tmpdir } = require('node:os');
-const { join } = require('node:path');
+const { join, resolve } = require('node:path');
+const { fingerprint } = require('../config/release');
 const { setTimeout: delay } = require('node:timers/promises');
 const { io } = require('../../client/node_modules/socket.io-client');
 const site = require('../../tests/site.cjs');
@@ -51,14 +52,22 @@ async function exercise() {
         req.end(body && JSON.stringify(body));
       });
     }
-    async function boot(uri) {
+    const expected=fingerprint(true);
+    const root=resolve(__dirname,'../..');
+    const candidate=process.argv.includes('--packaged') ? join(root,'dist/releases',expected) : root;
+    const env = {
+      NODE_ENV:'production', HOST:'127.0.0.1', PORT:String(port), CLIENT_URL:url, MONGO_URI:db.uri,
+      SERVE_CLIENT:'true', TLS_KEY_FILE:key, TLS_CERT_FILE:cert, EXPECTED_REVISION:expected,
+      JWT_SECRET:config.secret, METRICS_TOKEN:config.metricsToken,
+    };
+    const runCheck = script => execFileSync(process.execPath,[join(candidate,'server/ops',script)], {
+      cwd:dir, windowsHide:true, env:{ ...env, NODE_EXTRA_CA_CERTS:cert }, timeout:90000, encoding:'utf8',
+    }).trim();
+    console.log('Production checks',runCheck('preflight.js'));
+    async function boot(uri, release=candidate) {
       const begin=performance.now();
-      server = fork(require.resolve('../server'),[],{
-        cwd:dir, windowsHide:true, silent:true, env:{
-          NODE_ENV:'production', HOST:'127.0.0.1', PORT:String(port), CLIENT_URL:url, MONGO_URI:uri,
-          SERVE_CLIENT:'true', TLS_KEY_FILE:key, TLS_CERT_FILE:cert,
-          JWT_SECRET:config.secret, METRICS_TOKEN:config.metricsToken,
-        },
+      server = fork(join(release,'server/server.js'),[],{
+        cwd:dir, windowsHide:true, silent:true, env:{...env, MONGO_URI:uri, EXPECTED_REVISION:fingerprint(true,release)},
       });
       server.stdout.resume();
       server.stderr.pipe(process.stderr);
@@ -96,6 +105,8 @@ async function exercise() {
       return s;
     }
     const revision=await boot(db.uri);
+    assert.equal(revision,expected);
+    console.log('HTTPS monitor',runCheck('probe.js'));
     const page=await http('/training');
     assert.match(page.data,/id="root"/);
     assert.ok(page.headers['strict-transport-security']);
@@ -139,7 +150,7 @@ async function exercise() {
     assert.equal(metrics.rooms.phases.finished,1);
     assert.ok(!JSON.stringify(metrics).includes('Visitor'));
     console.log('TLS, WSS, secure sign-in, rated settlement, training and metrics checked',JSON.stringify(metrics));
-    async function verify(cookie) {
+    async function verify(cookie, legacy=false) {
       const profile=await http('/api/auth/me',null,cookie);
       assert.equal(profile.data.gamesPlayed,1);
       assert.equal(profile.data.rating,1216);
@@ -149,6 +160,12 @@ async function exercise() {
       const plan=await http('/api/training',null,cookie);
       assert.equal(plan.data.progress.recent.clean,1);
       assert.equal(plan.data.upcoming,solve.data.lesson.due);
+      if (!legacy) {
+        const report=await http('/api/training/insights',null,cookie);
+        assert.equal(report.data.games,1);
+        assert.equal(report.data.groups[1].chances,1);
+        assert.equal(report.data.groups[1].found,0);
+      }
     }
     await shutdown();
     assert.equal(await boot(db.uri),revision);
@@ -174,6 +191,18 @@ async function exercise() {
     assert.equal((await http('/api/auth/me',null,login.cookie)).code,401);
     await shutdown();
     console.log('Cut back to the original database with one owner, data verified');
+    if (process.env.PREVIOUS_RELEASE) {
+      const previous=resolve(process.env.PREVIOUS_RELEASE);
+      const previousId=fingerprint(true,previous);
+      assert.notEqual(previousId,expected);
+      assert.equal(await boot(db.uri,previous),previousId);
+      await verify(b.cookie,true);
+      await shutdown();
+      assert.equal(await boot(db.uri),expected);
+      await verify(b.cookie);
+      await shutdown();
+      console.log('Application rollback and re-upgrade verified',previousId,expected);
+    }
   } finally {
     if (server?.exitCode===null) {
       const stopped=once(server,'exit');

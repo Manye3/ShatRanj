@@ -50,7 +50,7 @@ export default function TrainingBoard({initial, onNext, onComplete}: {
   const [step, setStep] = useState({original:false, ply:1})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [coach, setCoach] = useState('')
+  const [coach, setCoach] = useState<Awaited<ReturnType<typeof explainPuzzle>>>()
   const demo = card.id === example.id
   const player = card.color === 'w' ? 'White' : 'Black'
   const board = new Chess(card.fen)
@@ -59,6 +59,7 @@ export default function TrainingBoard({initial, onNext, onComplete}: {
     const moves = step.original ? lesson.original : lesson.line
     for (const move of moves.slice(0, step.ply)) last = board.move(move)
   }
+  const note = lesson?.guidance?.[step.original?'original':'line'][step.ply-1]
   const ply = 2 * card.turn - (card.color === 'w' ? 1 : 0)
   async function submit(action:string, move?:string) {
     if (busy || lesson) return
@@ -77,8 +78,8 @@ export default function TrainingBoard({initial, onNext, onComplete}: {
     setBusy(true)
     try {
       const reply = await explainPuzzle(card.id)
-      setCoach(reply.mode === 'live' ? 'Model commentary · ' + reply.analysis : 'Live commentary unavailable. The board explanation above is local.')
-    } catch { setCoach('Commentary unavailable. You can still play through both lines.') }
+      setCoach(reply)
+    } catch { setCoach({mode:'unavailable',question:'Could not load an extra question.',analysis:'You can still play through both lines.'}) }
     finally { setBusy(false) }
   }
   return <section className="grid grid-cols-1 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-6 lg:gap-10 items-start">
@@ -117,10 +118,24 @@ export default function TrainingBoard({initial, onNext, onComplete}: {
         <Variation label={demo ? 'If White waits' : 'Your move + engine replies'} moves={lesson.original} value={lesson.played}
           ply={step.original ? step.ply : 0} select={ply=>setStep({original:true, ply})}/>
         <button className="text-sm text-gold-light flex gap-2 items-center" onClick={()=>setStep({original:false,ply:0})}><RotateCcw size={15}/>Starting position</button>
+        {lesson.guidance && <div className="bg-dark-card rounded-xl p-4 text-sm space-y-3">
+          <p className="eyebrow">Coach notes</p>
+          <p>{lesson.guidance.summary}</p>
+          <div aria-live="polite" className="border-l-2 border-gold-light text-stone-300 pl-3">
+            {note ? <><strong>{note.san}</strong> · {note.text}</> : 'Select a move in either line for a board explanation.'}
+          </div>
+          <p>{lesson.guidance.drill}</p>
+        </div>}
         {lesson.game && <>
           <p className="text-xs leading-relaxed text-stone-400">{lesson.engine} · {lesson.scanNodes} scan / {lesson.confirmNodes} confirmation nodes. Scores are estimates in centipawns for {lesson.perspective}. Select moves to replay.</p>
-          <div className="text-sm text-stone-300">{coach ? <p role="status">{coach}</p> :
-            <button className="text-gold-light" disabled={busy} onClick={explain}>{busy ? 'Asking…' : 'Ask coach about this line'}</button>}</div>
+          <div className="text-sm text-stone-300">{coach ? <div className="space-y-2">
+            <p role="status">{coach.mode === 'live' ? 'Model-selected question · Board-verified answer' : 'Live commentary unavailable. Local coach'}</p>
+            <details><summary className="text-gold-light cursor-pointer">{coach.question}</summary>
+              <p className="mt-2">{coach.analysis}</p>
+            </details>
+          </div> :
+            <div className="space-y-1"><p className="text-xs text-stone-400">A model can select a question using the position, line and theme. The answer comes from the board.</p>
+            <button className="text-gold-light" disabled={busy} onClick={explain}>{busy ? 'Asking…' : 'Ask coach about this line'}</button></div>}</div>
           {lesson.due && <p className="text-sm">Next review · {new Date(lesson.due).toLocaleString()}</p>}
         </>}
         <div className="flex flex-wrap gap-3">

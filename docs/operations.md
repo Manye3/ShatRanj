@@ -7,8 +7,24 @@ One Node.js process owns the live rooms. Use Node 24, OpenSSL for local tests an
 1. In a fresh release directory run `npm ci`, `npm run setup` and `npm run build`. Leave `VITE_SERVER_URL` empty. Use `npm run verify` in CI before release. Build once and keep that release directory immutable.
 2. Supply configuration to the **server process** with a secret manager or a restricted environment file outside the release. The root start command reads the process environment and a root `.env` if present. The development command inside `server/` looks there instead. Never use `VITE_` for secrets.
 3. Set `NODE_ENV=production`, `SERVE_CLIENT=true`, `CLIENT_URL=https://your-host` with the exact public port if nonstandard, `PORT`, `HOST`, a stable random `JWT_SECRET` and an authenticated replica-set `MONGO_URI` with a dedicated database. Grant the application the permissions it needs for application data, transactions and indexes. Keep the database off the public network.
-4. For direct TLS supply both `TLS_CERT_FILE` (full certificate chain) and `TLS_KEY_FILE`. Use paths outside the release and restrict key access. Renew before expiry and restart to load the new files. For TLS at an ingress, leave both unset, bind to a private interface and block direct external access. Forward WebSocket upgrades and Socket.IO polling. The app uses the connection address for IP limits. Use direct TLS or configure and test a trusted proxy boundary before serving many users behind one proxy. Never trust arbitrary forwarded addresses.
+4. For direct TLS supply both `TLS_CERT_FILE` (full certificate chain) and `TLS_KEY_FILE`. Use paths outside the release and restrict key access. Renew before expiry and restart to load the new files. For TLS at one ingress, leave both paths unset. Set `TRUSTED_PROXY_IP` to the exact IP of the forwarding hop. Bind the backend to a private interface, block direct external access and have the ingress overwrite `X-Forwarded-Proto` with `https` and replace `X-Forwarded-For` with the real client IP. Forward WebSocket upgrades and Socket.IO polling. HTTP probes for liveness and readiness may use the private backend. Other routes and socket handshakes require the configured hop and protocol. This setting is designed for one fixed hop. Managed platforms with changing addresses need separate ingress work.
 5. Set a separate random `METRICS_TOKEN` of at least 32 characters. Configure process supervision to run `npm start` from the project root. Forward termination signals to Node. Do not run two owners or enable clustered workers. Size memory for the Node process, the search worker and one Stockfish child. For a small host, measure this with representative games before increasing concurrency.
+
+### Prepare a release directory
+
+In the source checkout, build and test with a clean environment. Leave `VITE_SERVER_URL` unset. Run `npm run package:release` to create `dist/releases/<revision>/` from the compiled site, server and shared runtime files. Only declared runtime paths are packaged. Keep the printed revision outside the package. It identifies content and is not a digital signature. Verify archive checksums through a trusted channel.
+
+In that directory, use Node 24 and install the locked dependencies on the target OS. Set the environment above and `EXPECTED_REVISION` to the identifier printed at packaging. Supply `METRICS_TOKEN` for preflight and monitoring. The packaged runtime is launched directly from the release directory.
+
+```sh
+npm ci --omit=dev --prefix server
+node server/ops/preflight.js
+node server/server.js
+```
+
+The preflight checks configuration, the asset entry point, build identity, Stockfish installation and the database handshake without starting the room manager. Direct TLS checks cover certificate dates, hostname and key compatibility. Check chain trust externally. The database still needs working permissions for indexes and transactions. Validate with the synthetic two-player flow before enabling traffic. If bootstrap fails, inspect the failing check without logging the environment or the URI.
+
+After startup, run `node server/ops/probe.js` from a trusted monitor with only `CLIENT_URL`, `EXPECTED_REVISION` and `METRICS_TOKEN`. The probe requires valid HTTPS and refuses redirects. A failed check produces a nonzero exit. Connect this exit code to the monitoring service. Track the emitted failure counts between runs. The probe omits user identifiers and credentials. It cannot verify a complete match.
 
 ### Check before admitting players
 
@@ -20,7 +36,7 @@ One Node.js process owns the live rooms. Use Node 24, OpenSSL for local tests an
 
 ## Recovery and rollback
 
-Run `npm run recovery` after building. It needs `mongod`, `mongodump`, `mongorestore` and OpenSSL. Set `MONGOD_BIN` for a nonstandard database server path. It generates a private temporary certificate, starts a disposable replica set, boots a production server process, registers two synthetic players, finishes a match over WSS, analyzes it, solves a puzzle, restarts, backs up, restores and switches back. It never accepts a target database URL.
+From the source root, run `npm run recovery` after building. To test the packaged directory, install its server dependencies as shown above, then run `npm run recovery:release` from the source root. Optionally set `PREVIOUS_RELEASE` to a trusted, separately installed prior release directory for an application rollback and re-upgrade. This executes that release against the disposable database. Never pass a directory from an untrusted source. It needs `mongod`, `mongodump`, `mongorestore` and OpenSSL. Set `MONGOD_BIN` for a nonstandard database server path. It generates a private temporary certificate, starts a disposable replica set, boots a production server process, registers two synthetic players, finishes a match over WSS, analyzes it, solves a puzzle, restarts, backs up, restores and switches back. It never accepts a target database URL.
 
 For a real release, prefer managed encrypted snapshots and point-in-time recovery. Set a recovery point target and retention period with the operator. For a small scheduled maintenance window the offline alternative is as follows.
 

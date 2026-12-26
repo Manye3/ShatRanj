@@ -222,19 +222,33 @@ test('secure match to personal lesson, wrong move, hint, solve, variation and ac
   await expect(a.getByText(/queen on h5/)).toBeVisible();
   await move(a,'h5','f7');
   await expect(a.getByRole('heading',{name:'Solved with help'})).toBeVisible();
+  await expect(a.getByText('Coach notes',{exact:true})).toBeVisible();
+  await expect(a.getByText(/engine suggests Nxh5/)).toBeVisible();
+  await click(a,'Nxh5');
+  await expect(a.getByText(/captures a queen on h5/).last()).toBeVisible();
   await click(a,'a3');
   await expect(button(a,'a3')).toHaveAttribute('aria-pressed','true');
   await click(a,'Ask coach about this line');
   await expect(a.getByText(/Live commentary unavailable/)).toBeVisible();
+  await a.getByText('Could the defender answer the check?').click();
+  await expect(a.getByText(/Black is in check and has no legal move/)).toBeVisible();
   const replay = await a.getByRole('link',{name:'Replay game'}).getAttribute('href');
   expect(replay).toMatch(/ply=7$/);
   await click(a,'Continue training');
   await expect(a.getByText('0 / 1')).toBeVisible();
   await expect(a.getByText(/Next review/)).toBeVisible();
+  await a.getByRole('link',{name:'View progress'}).click();
+  await expect(a.getByRole('heading',{name:'Your progress'})).toBeVisible();
+  await click(a,'Mate in one');
+  await expect(a.getByText(/0 of 1 · Mate in one/)).toBeVisible();
+  await expect(a.getByText(/Practice started/)).toBeVisible();
+  await a.reload();
+  await expect(a.getByText(/First game with full analysis/)).toBeVisible();
   await a.goto(replay);
   await expect(a.getByRole('heading',{name:'4.a3',exact:true})).toBeVisible();
   expect(sockets.filter(url=>url.startsWith('wss://localhost:4173/')).length).toBeGreaterThanOrEqual(2);
   expect(errors).toEqual([]);
+  await a.close(); await b.close();
 });
 
 test('guest lesson at phone width, keyboard solve, retry and reveal', async ({page})=>{
@@ -257,4 +271,28 @@ test('guest lesson at phone width, keyboard solve, retry and reveal', async ({pa
   await click(page,'Starting position');
   await expect(button(page,'Qxf7#')).toHaveAttribute('aria-pressed','false');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('sample progress is clearly labeled, keyboard navigable and responsive', async ({page})=>{
+  await page.goto('/training');
+  await page.getByRole('link',{name:'Explore sample progress'}).click();
+  await expect(page.getByText(/fictional games/)).toBeVisible();
+  await expect(page.getByText('38 of 62 · All choices')).toBeVisible();
+  await click(page,'Mate in one');
+  await expect(page.getByText('+63 percentage points')).toBeVisible();
+  await expect(page.getByText('5 of 6 solved unaided')).toBeVisible();
+  await expect(button(page,'Next game')).toBeDisabled();
+  await button(page,'Previous game').press('Enter');
+  await expect(button(page,'Next game')).toBeEnabled();
+  await page.setViewportSize({width:320,height:800});
+  const timeline=page.getByRole('group',{name:'Select a game, oldest first'})
+  // Scroll the page to the chart without scrolling the selected bar horizontally.
+  await timeline.scrollIntoViewIfNeeded()
+  const bars=timeline.getByRole('button')
+  expect(await bars.first().evaluate(el=>el.clientWidth)).toBeGreaterThanOrEqual(32)
+  await expect(bars.nth(10)).toBeInViewport({ratio:0.95})
+  await click(page,'Quiet move');
+  await expect(button(page,'Quiet move')).toHaveAttribute('aria-pressed','true');
+  await page.getByText('How these numbers work').click();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
 });

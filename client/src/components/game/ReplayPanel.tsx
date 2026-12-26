@@ -159,6 +159,10 @@ function ReplayControls({ pgn, initial = 1, title, compact, game }: Props & { ga
             {answer && <>
               {answer.mode !== 'local' && <p className="mb-2 text-gold-light">{answer.fact}</p>}
               <p className="whitespace-pre-line break-words">{formatAnalysis(answer)}</p>
+              {answer.observation && <div className="border-l-2 border-gold-light pl-3 mt-4">
+                <p className="text-xs text-gold-light uppercase tracking-widest mb-1">On the board</p>
+                <p>{answer.observation}</p>
+              </div>}
               {answer.references?.map(doc => <details key={doc.id} className="mt-2 bg-dark-bg p-3 rounded border border-dark-border">
                 <summary className="cursor-pointer text-gold-light">{doc.title}</summary><p className="mt-2">{doc.content}</p>
               </details>)}

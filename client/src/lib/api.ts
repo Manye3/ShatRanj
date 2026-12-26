@@ -52,7 +52,7 @@ export const getPersonalityChat = (personalityId: string, gameContext: {
 
 // ── AI Coach (RAG) ──
 export const explainMove = (pgn: string, moveIndex: number, useAgent = false, signal?: AbortSignal, question = '') =>
-  API.post<{ analysis: string; fact: string; moveIndex: number; fen: string; references?: {id:string; title:string; content:string}[]; mode: string; model?: string; reason?: string; retrieval?: string; sources?: string[]; tools?: string[] }>(`/ai/coach/explain${useAgent ? '?agent=true' : ''}`, { pgn, moveIndex, question }, {signal}).then(r => r.data)
+  API.post<{ analysis: string; fact: string; observation?:string; moveIndex: number; fen: string; references?: {id:string; title:string; content:string}[]; mode: string; model?: string; reason?: string; retrieval?: string; sources?: string[]; tools?: string[] }>(`/ai/coach/explain${useAgent ? '?agent=true' : ''}`, { pgn, moveIndex, question }, {signal}).then(r => r.data)
 
 export const buildInfo = () => API.get<{revision:string}>('/health').then(r => r.data.revision)
 export type Card = {
@@ -61,7 +61,9 @@ export type Card = {
 }
 type Score = {unit:'cp'|'mate'; value:number}
 type Performance = {clean:number; total:number}
+type Note = {san:string; text:string}
 export type Lesson = {
+  guidance?: {line:Note[]; original:Note[]; summary:string; drill:string}
   id:string; game?:string; outcome:'clean'|'assisted'|'revealed'; fact:string; line:string[]
   original:string[]; due?:string; theme:string; engine?:string; scanNodes?:number; confirmNodes?:number
   perspective:string; best?:Score; played?:Score
@@ -76,4 +78,16 @@ export const attempt = (card:Card, action:string, move?:string) =>
   API.post<{card:Card; lesson?:never}|{card?:never; lesson:Lesson}>('/training/'+card.id+'/attempt',
     {version:card.version, action, move}).then(r => r.data)
 export const explainPuzzle = (id:string) =>
-  API.post<{mode:string; analysis:string}>('/training/'+id+'/explain', {}).then(r => r.data)
+  API.post<{mode:string; analysis:string; question:string}>('/training/'+id+'/explain', {}).then(r => r.data)
+
+export type Rate = {found:number; chances:number; percent:number|null}
+type Group = Rate & {
+  theme:string; recent:Rate; previous:Rate; delta:number|null; series:(Rate & {at:string})[]
+  transfer:{since:string; before:Rate; after:Rate}|null
+}
+export type Insights = {
+  games:number; turns:number; size:number; groups:Group[]; recall:Rate
+  focus:{theme:string; missed:number; chances:number; advice:string}|null
+}
+export const getInsights = (example:boolean, signal:AbortSignal) =>
+  API.get<Insights>(example?'/training/example':'/training/insights',{signal}).then(r=>r.data)

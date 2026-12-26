@@ -4,7 +4,7 @@ Play a timed chess match, review the moves, then practice a tactic you missed. S
 
 ![Training board comparing a missed mate with the move played](docs/training.png)
 
-**Try it in a minute.** After [local setup](#try-it-locally), open [Training](http://localhost:5173/training) without an account. Find the mate, compare the two lines, then explore [Game review](http://localhost:5173/review). For a personal lesson, follow the [two-player walkthrough](docs/training.md).
+**Try it in a minute.** After [local setup](#try-it-locally), open [Training](http://localhost:5173/training) without an account. Find the mate, compare the two lines, then explore [Game review](http://localhost:5173/review). Open [sample progress](http://localhost:5173/progress) to compare fictional games by tactic. For a personal lesson, follow the [two-player walkthrough](docs/training.md).
 
 [How a game works](#how-a-game-works) · [Verification](#verification) · [Deploy and recover](docs/operations.md) · [Release notes](docs/release.md)
 
@@ -35,6 +35,12 @@ You can import a single PGN of up to 32 KB by file or paste. A worker parses the
 ### Train from your games
 
 Choose **Training → Analyze my games** after a rated game. Stockfish scans up to three games per request for missed mates and clear improvements. Try a move, ask for a hint or reveal the solution. Review the moves on the board and return to the original game at the relevant ply. Each player's practice attempts are private. The [selection rules](docs/training.md) explain search budgets, scoring, alternative mates, retries, model access and limits.
+
+### Measure progress
+
+Choose **Training → View progress** for private game trends, a suggested training focus and recall after seven days. Select a theme to compare games before and after your first recorded practice in the sample. The report counts choices missed and found, including games with no puzzle. New accounts start empty. Earlier games need another scan to add measurements without resetting attempts. See [metric definitions and caveats](docs/progress.md).
+
+![Illustrative game trends with mate in one selected](docs/progress.png)
 
 ### Play a rated game
 
@@ -90,6 +96,8 @@ npm run benchmark
 
 ### Evaluate coaching
 
+Run `npm run evaluate:coach` to check board facts and unwanted model outputs. The optional `npm run evaluate:coach -- --live` exercises the model selection path on eight public positions.
+
 Run `npm run evaluate` for the 24-case development set without a provider. The JSON includes ranking counts, latency, references, fallback mode and five API position checks. CI runs this offline check. Optional live evaluations make requests to the configured models and may incur charges. Supply settings in the shell that runs the root command.
 
 ```sh
@@ -101,6 +109,6 @@ The [separate evaluation set](server/evaluation/holdout.json) contains six legal
 
 ## Hosting boundaries
 
-Build with `npm run build` and serve one instance with `npm start`, `SERVE_CLIENT=true`, production configuration, HTTPS and a MongoDB replica set. Leave `VITE_SERVER_URL` unset for same-origin deployment. The [operator guide](docs/operations.md) covers health, authenticated metrics, certificate handling, backup, restore and rollback. Browser-only practice works with no database. Guest coaching and the opponent list still use the API.
+Build with `npm run build` and serve one instance with `npm start`, `SERVE_CLIENT=true`, production configuration, HTTPS and a MongoDB replica set. Leave `VITE_SERVER_URL` unset for same-origin deployment. Use `npm run package:release` to prepare a versioned runtime directory. Production requires direct TLS files or an explicitly trusted ingress IP. The [operator guide](docs/operations.md) covers health, authenticated metrics, certificate handling, backup, restore and rollback. Browser-only practice works with no database. Guest coaching and the opponent list still use the API.
 
 One process owns the live rooms and analysis queue. Multiple replicas require coordinated room ownership, revocation, limits and signalling. WebRTC currently uses STUN. Restrictive networks may need a TURN relay.
