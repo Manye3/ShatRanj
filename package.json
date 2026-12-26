@@ -20,6 +20,7 @@
     "evaluate": "node server/evaluation/run.js",
     "recovery:release": "node server/test/recovery.js --packaged",
     "recovery": "node server/test/recovery.js",
+    "benchmark:search": "node server/test/search-benchmark.js",
     "benchmark": "node server/test/benchmark.js",
     "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e"
   },

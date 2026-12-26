@@ -131,6 +131,11 @@ test('guest bot, cancel a search, change colors and complete a game on a narrow 
   await page.setViewportSize({width:390,height:844});
   await page.goto('/play-ai');
   await page.getByText('Magnus Carlsen').click();
+  // Exercise the Expert worker to completion, then cancel a separate search.
+  await page.getByRole('button',{name:/Switch Color/}).click();
+  await click(page,'Moves');
+  await expect(page.getByText('Nc3',{exact:true})).toBeVisible({timeout:16000});
+  await page.getByRole('button',{name:/Switch Color/}).click();
   await move(page,'e2','e4');await click(page,'New Game');
   await click(page,'Moves');
   await expect(page.getByText('No moves yet')).toBeVisible();

@@ -59,8 +59,38 @@ export function evaluateBoard(chess: Chess): number {
   return score
 }
 
-function minimax(chess: Chess, depth: number, alpha: number, beta: number, maximizing: boolean): { score: number; move: string | null } {
-  if (depth === 0 || chess.isGameOver()) return { score: evaluateBoard(chess), move: null }
+type Result = { score: number; move: string | null }
+type Entry = Result & { bound: 'exact' | 'lower' | 'upper' }
+type Search = {
+  table?: Map<string, Entry>
+  keepClock: boolean
+  nodes: number
+  hits: number
+}
+
+const MAX_ENTRIES = 4096
+
+function minimax(chess: Chess, depth: number, alpha: number, beta: number, search: Search, fen = ''): Result {
+  search.nodes++
+  if (depth === 0) return { score: evaluateBoard(chess), move: null }
+
+  // The earliest two move orders can converge is ply three. At our maximum
+  // depth of four, that leaves exactly one ply of non-leaf work to reuse.
+  const table = depth === 1 ? search.table : undefined
+  let key = ''
+  if (table) {
+    // chess.js already produced this FEN. Retain the clock when a fifty-move
+    // draw is reachable, otherwise only the first four fields affect play.
+    key = search.keepClock ? fen : fen.slice(0, fen.lastIndexOf(' ', fen.lastIndexOf(' ') - 1))
+    const cached = table.get(key)
+    if (cached && (cached.bound === 'exact' ||
+        (cached.bound === 'lower' && cached.score >= beta) ||
+        (cached.bound === 'upper' && cached.score <= alpha))) {
+      search.hits++
+      return cached
+    }
+  }
+  if (chess.isGameOver()) return { score: evaluateBoard(chess), move: null }
 
   const moves = chess.moves()
   moves.sort((a, b) => {
@@ -68,35 +98,47 @@ function minimax(chess: Chess, depth: number, alpha: number, beta: number, maxim
     return sc(b) - sc(a)
   })
 
-  let bestMove = moves[0] || null
-
-  if (maximizing) {
-    let maxEval = -Infinity
-    for (const move of moves) {
-      chess.move(move)
-      const { score } = minimax(chess, depth - 1, alpha, beta, false)
-      chess.undo()
-      if (score > maxEval) { maxEval = score; bestMove = move }
-      alpha = Math.max(alpha, score)
-      if (beta <= alpha) break
+  const maximizing = chess.turn() === 'w'
+  const startAlpha = alpha
+  const startBeta = beta
+  let bestMove = moves[0]
+  let best = maximizing ? -Infinity : Infinity
+  for (const move of moves) {
+    const played = chess.move(move)
+    const { score } = minimax(chess, depth - 1, alpha, beta, search, played.after)
+    chess.undo()
+    if (maximizing ? score > best : score < best) {
+      best = score
+      bestMove = move
     }
-    return { score: maxEval, move: bestMove }
-  } else {
-    let minEval = Infinity
-    for (const move of moves) {
-      chess.move(move)
-      const { score } = minimax(chess, depth - 1, alpha, beta, true)
-      chess.undo()
-      if (score < minEval) { minEval = score; bestMove = move }
-      beta = Math.min(beta, score)
-      if (beta <= alpha) break
-    }
-    return { score: minEval, move: bestMove }
+    if (maximizing) alpha = Math.max(alpha, best)
+    else beta = Math.min(beta, best)
+    if (beta <= alpha) break
   }
+  if (table && table.size < MAX_ENTRIES) {
+    // A cutoff proves a bound, not necessarily the true minimax value.
+    const bound = best <= startAlpha ? 'upper' : best >= startBeta ? 'lower' : 'exact'
+    table.set(key, { score: best, move: bestMove, bound })
+  }
+  return { score: best, move: bestMove }
+}
+
+// Both workers start from a FEN. With no earlier history a threefold draw
+// cannot occur in four plies. For callers with history, search every line.
+export function searchPosition(chess: Chess, depth: number, useTable = true) {
+  if (!Number.isInteger(depth) || depth < 1 || depth > 4) throw new RangeError('Invalid search depth')
+  const cacheable = useTable && depth === 4 && chess.history().length === 0
+  const search: Search = {
+    table: cacheable ? new Map() : undefined,
+    keepClock: cacheable && Number(chess.fen().split(' ')[4]) + depth >= 100,
+    nodes: 0, hits: 0,
+  }
+  const result = minimax(chess, depth, -Infinity, Infinity, search)
+  return { ...result, nodes: search.nodes, hits: search.hits, entries: search.table?.size ?? 0 }
 }
 
 export function computeBestMove(chess: Chess, level = 2, random = Math.random): string | null {
-  const depth = ({ 1: 1, 2: 2, 3: 3, 4: 4 } as Record<number, number>)[level] || 2
+  const depth = ({ 1: 1, 2: 2, 3: 3, 4: 4 } as Record<number, 1 | 2 | 3 | 4>)[level] || 2
   if (chess.isGameOver()) return null
 
   // For very low-level bots, occasionally make random moves (simulates blunders)
@@ -105,7 +147,7 @@ export function computeBestMove(chess: Chess, level = 2, random = Math.random): 
     if (moves.length > 0) return moves[Math.floor(random() * moves.length)]
   }
 
-  const result = minimax(chess, depth, -Infinity, Infinity, chess.turn() === 'w')
+  const result = searchPosition(chess, depth)
   return result.move
 }
 
