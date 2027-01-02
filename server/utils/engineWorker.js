@@ -1,7 +1,7 @@
 const { observation } = require('../training/coach');
 const { parentPort } = require('node:worker_threads');
 const { Chess } = require('chess.js');
-const { evaluateBoard, computeBestMove } = require('../../shared/engine.mts');
+const { evaluateBoard, searchWithDeadline } = require('../../shared/engine.mts');
 
 // Cache one validated main line in this dedicated worker for consecutive
 // review clicks. Neither comments nor player names enter model evidence.
@@ -15,7 +15,7 @@ function historyFor(pgn) {
   return moves;
 }
 
-function run({ fen, level, pgn, moveIndex }) {
+function run({ fen, level, pgn, moveIndex, searchUntil }) {
   if (pgn) {
     const history = historyFor(pgn);
     const move = history[moveIndex];
@@ -39,7 +39,8 @@ function run({ fen, level, pgn, moveIndex }) {
   }
   const chess = new Chess(fen);
   if (chess.isGameOver()) throw Error('Game is over');
-  return { move: computeBestMove(chess, level, () => 1), fen: chess.fen() };
+  const result = searchWithDeadline(chess,level,()=>performance.now() >= searchUntil);
+  return { ...result, fen: chess.fen() };
 }
 
 parentPort.on('message', job => {

@@ -66,11 +66,14 @@ type Search = {
   keepClock: boolean
   nodes: number
   hits: number
+  expired?: () => boolean
 }
 
 const MAX_ENTRIES = 4096
+const interrupted = Symbol('search interrupted')
 
 function minimax(chess: Chess, depth: number, alpha: number, beta: number, search: Search, fen = ''): Result {
+  if (search.expired && search.nodes % 16 === 0 && search.expired()) throw interrupted
   search.nodes++
   if (depth === 0) return { score: evaluateBoard(chess), move: null }
 
@@ -105,8 +108,12 @@ function minimax(chess: Chess, depth: number, alpha: number, beta: number, searc
   let best = maximizing ? -Infinity : Infinity
   for (const move of moves) {
     const played = chess.move(move)
-    const { score } = minimax(chess, depth - 1, alpha, beta, search, played.after)
-    chess.undo()
+    let score: number
+    try {
+      score = minimax(chess, depth - 1, alpha, beta, search, played.after).score
+    } finally {
+      chess.undo()
+    }
     if (maximizing ? score > best : score < best) {
       best = score
       bestMove = move
@@ -125,16 +132,38 @@ function minimax(chess: Chess, depth: number, alpha: number, beta: number, searc
 
 // Both workers start from a FEN. With no earlier history a threefold draw
 // cannot occur in four plies. For callers with history, search every line.
-export function searchPosition(chess: Chess, depth: number, useTable = true) {
+function searchAtDepth(chess: Chess, depth: number, useTable: boolean, expired?: () => boolean) {
   if (!Number.isInteger(depth) || depth < 1 || depth > 4) throw new RangeError('Invalid search depth')
   const cacheable = useTable && depth === 4 && chess.history().length === 0
   const search: Search = {
     table: cacheable ? new Map() : undefined,
     keepClock: cacheable && Number(chess.fen().split(' ')[4]) + depth >= 100,
-    nodes: 0, hits: 0,
+    nodes: 0, hits: 0, expired,
   }
   const result = minimax(chess, depth, -Infinity, Infinity, search)
   return { ...result, nodes: search.nodes, hits: search.hits, entries: search.table?.size ?? 0 }
+}
+
+export function searchPosition(chess: Chess, depth: number, useTable = true) {
+  return searchAtDepth(chess, depth, useTable)
+}
+
+// The HTTP worker has a hard deadline. Finish one full ply before checking
+// the budget and never compare a partial root with fully evaluated moves.
+export function searchWithDeadline(chess: Chess, level: number, expired: () => boolean) {
+  if (!Number.isInteger(level) || level < 1 || level > 4) throw new RangeError('Invalid search depth')
+  let depth = 1
+  let best = searchPosition(chess, depth)
+  while (best.move && depth < level) {
+    try {
+      best = searchAtDepth(chess, depth + 1, true, expired)
+      depth++
+    } catch (error) {
+      if (error !== interrupted) throw error
+      break
+    }
+  }
+  return { move: best.move, depth, limited: depth < level }
 }
 
 export function computeBestMove(chess: Chess, level = 2, random = Math.random): string | null {

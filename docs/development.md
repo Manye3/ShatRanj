@@ -71,6 +71,8 @@ With the local test database configured, run `node --test server/test/authority.
 
 ### Search benchmark
 
+The browser searches the selected depth locally. The optional `POST /api/ai/move` endpoint shares a bounded worker with review requests. It runs the same minimax search at increasing depths and returns the last completed depth when the server is short on CPU. The response includes `move`, `fen`, the completed `depth` in plies and `limited` to indicate an early stop. Queueing counts toward the eight-second request deadline. The worker reserves the final second for returning its result. A full queue, exhausted deadline or worker failure can still return HTTP 503.
+
 Run `npm run benchmark:search` for two rounds, or `npm run benchmark:search -- 4` for four. Each round pairs cached and uncached depth-four searches on the same [12 positions](../server/test/search-benchmark.js). The benchmark alternates their order and asserts identical moves and scores. It records visited nodes, cache hits, entries, CPU time and elapsed milliseconds. Run it on an idle machine. Compare paired timings across positions because one slow search can dominate a total.
 
 Only the Expert level caches non-leaf positions. For example, `1. Nf3 Nf6 2. Nc3` and `1. Nc3 Nf6 2. Nf3` give Black the same position with one half-move left to search at depth four. Each search uses its own table with a 4,096-entry limit. Cutoffs supply upper or lower bounds. The engine keeps the half-move clock when a fifty-move draw is possible and skips caching when the caller supplies prior history.

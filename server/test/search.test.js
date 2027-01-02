@@ -1,9 +1,46 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Chess } = require('chess.js');
-const { computeBestMove, searchPosition } = require('../../shared/engine.mts');
+const { computeBestMove, searchPosition, searchWithDeadline } = require('../../shared/engine.mts');
 
 const passant = '4k3/7p/8/3pP3/8/8/6P1/4K3 w - d6 0 31';
+
+test('timed search returns only a completed depth and restores every move on interruption',()=>{
+  const board = new Chess();
+  board.move('e4');
+  const fen = board.fen();
+  const one = searchPosition(board,1);
+  let polls=0;
+  const limited = searchWithDeadline(board,4,()=>++polls===2);
+  assert.equal(polls,2);
+  assert.deepEqual(limited,{move:one.move,depth:1,limited:true});
+  assert.equal(board.fen(),fen);
+  assert.deepEqual(board.history(),['e4']);
+  assert.deepEqual(searchWithDeadline(board,4,()=>true),limited);
+  assert.throws(()=>searchWithDeadline(board,3,()=>{throw Error('Clock failure');}),/Clock failure/);
+  assert.throws(()=>searchWithDeadline(board,5,()=>true),/depth/);
+});
+
+test('uninterrupted deepening reaches Expert depth and agrees with full minimax',()=>{
+  const board = new Chess(passant);
+  const best = searchPosition(board,4);
+  assert.deepEqual(searchWithDeadline(board,4,()=>false),{move:best.move,depth:4,limited:false});
+  assert.equal(board.fen(),passant);
+});
+
+test('a busy HTTP worker returns a legal shallow move and can immediately search again',async t=>{
+  const { Worker } = require('node:worker_threads');
+  const { once } = require('node:events');
+  const worker = new Worker(require.resolve('../utils/engineWorker'));
+  t.after(()=>worker.terminate());
+  const board = new Chess(passant);
+  for (const [searchUntil,depth] of [[0,1],[Infinity,4]]) {
+    const reply = once(worker,'message',{signal:AbortSignal.timeout(10000)});
+    worker.postMessage({fen:passant,level:4,searchUntil});
+    const [{result}] = await reply;
+    assert.deepEqual(result,{fen:passant,move:searchPosition(board,depth).move,depth,limited:depth<4});
+  }
+});
 
 function compare(game) {
   const fen = game.fen();

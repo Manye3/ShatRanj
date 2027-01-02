@@ -40,6 +40,9 @@ test('no database: guest chess and PGN work, no temporary accounts or ratings', 
     const move = await api('ai/move',{fen:game.fen(),level});
     assert.equal(move.status,200);
     assert.ok(game.moves().includes(move.data.move));
+    assert.equal(move.data.fen,game.fen());
+    assert.ok(move.data.depth>=1 && move.data.depth<=level);
+    assert.equal(move.data.limited,move.data.depth<level);
   }
   for (const moveIndex of [-1,null,'0',999]) {
     assert.equal((await api('ai/coach/explain',{ pgn,moveIndex })).status,400);

@@ -16,7 +16,7 @@ function engineQueue() {
   function pump() {
     if (current || closed || !waiting.length) return;
     current = waiting.shift();
-    if (Date.now() >= current.deadline) return complete(unavailable());
+    if (performance.now() >= current.deadline) return complete(unavailable());
     if (!worker) {
       const instance = new Worker(require.resolve('./engineWorker'));
       worker = instance;
@@ -37,15 +37,17 @@ function engineQueue() {
       worker = null;
       stale.terminate();
       complete(unavailable());
-    }, current.deadline - Date.now());
-    worker.postMessage(current.job);
+    }, current.deadline - performance.now());
+    // Worker threads share the process's monotonic clock. Count queueing
+    // and startup against the request, leaving time to unwind and reply.
+    worker.postMessage({ ...current.job, searchUntil: current.deadline - 1000 });
   }
 
   return {
     run(job) {
       if (closed || waiting.length >= 6) return Promise.reject(unavailable());
       return new Promise((resolve, reject) => {
-        waiting.push({ job, resolve, reject, deadline: Date.now() + 8000 });
+        waiting.push({ job, resolve, reject, deadline: performance.now() + 8000 });
         pump();
       });
     },
