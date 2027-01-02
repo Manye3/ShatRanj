@@ -11,7 +11,19 @@
 
 The training service only accepts an authenticated request to scan finished games. The client cannot submit a position or choose another player's ID. A scan checks up to three records needing analysis among the latest twelve completed games with moves. It inspects up to the last forty turns for the signed-in side. A unique index on player and game stores one analysis, including games without a suitable puzzle. This keeps engine work off the move and settlement paths.
 
-The single-process queue admits up to eight distinct players. One isolated process loads the single-threaded Stockfish 18 Lite WebAssembly build for one game. Each job has a 45-second limit. Completed analyses persist across restarts. Interrupted work can be submitted again. Queue state is in memory. For higher traffic, move the queue to durable workers and add backpressure based on observed wait time.
+## What happens after you request analysis
+
+MongoDB saves the selected games before the server accepts a scan. Reloading or restarting keeps that selection. One worker rotates between players after each game. Stockfish 18 Lite runs in an isolated process with a 45-second limit per game. Due puzzles remain playable during analysis.
+
+| Authenticated request | Result |
+| --- | --- |
+| `POST /api/training/scan` | 202 with a new or existing scan ID. A 200 with `idle` means no eligible games remain. |
+| `GET /api/training/scans/:scanId` | Progress and failure counts for the signed-in player. Unknown or private IDs return 404. |
+| `POST /api/training/scans/:scanId/retry` | Reopens only failures in a failed or partially completed scan. |
+
+The client polls the small status response at increasing intervals and refreshes the dashboard as results arrive. A completed game counts even without a puzzle. A malformed game is set aside immediately so it cannot block older games. Retry it after correcting the saved game. A transient error gets up to three attempts with increasing delays and jitter. Successful studies and practice history survive a retry.
+
+Eight players can have active scans. A full queue returns 503. A player over their request limit receives 429. Both include `Retry-After` in seconds. See [operating the worker](operations.md#training-worker) for recovery details.
 
 ## Selecting a puzzle
 

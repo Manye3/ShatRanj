@@ -35,7 +35,9 @@ flowchart TB
     UI["React client"] <--> Local["Web Workers<br/>Search and PGN parsing"]
     UI <-->|HTTPS and Socket.IO| Server["Node.js and Express<br/>Rooms and clocks"]
     Server <--> DB[("MongoDB")]
-    Server <--> Engine["Stockfish<br/>Postgame analysis"]
+    Server <--> Queue["Training worker"]
+    Queue <--> DB
+    Queue --> Engine["Stockfish<br/>Postgame analysis"]
     Server -.-> Coach["AI coach<br/>(optional)"]
 ```
 
@@ -53,7 +55,8 @@ The optional [LangGraph workflow](server/utils/agentTools.js) gives the model tw
 
 | Local benchmark | Result |
 | --- | --- |
-| [Move delivery](docs/development.md#multiplayer-latency) | **69.4 ms p95** from sender to opponent across 3,600 moves with 100 concurrent clients. |
+| [Move delivery](docs/development.md#multiplayer-latency) | **159.95 ms p95** from sender to opponent across 7,200 local moves with 100 concurrent clients. |
+| [Training recovery](docs/training.md#what-happens-after-you-request-analysis) | After a forced worker exit, the running scan and the queued scan completed with one study each. |
 | [Minimax search](docs/development.md#search-benchmark) | **5% fewer node visits** across 12 positions. All moves and scores matched the uncached search. |
 | [Offline retrieval](docs/development.md#evaluate-coaching) | The expected note ranked first in **31/36 cases**, up from 25/36 with keywords alone. |
 

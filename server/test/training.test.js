@@ -79,14 +79,21 @@ test('training only analyzes completed personal games, conceals answers and save
     const call = (suffix='',body,who=b)=>app.api('training'+suffix,body,who.cookie);
     assert.equal((await app.api('training')).status,401);
     assert.equal((await call()).data.remaining,1);
-    await Promise.all([call('/scan',{}),call('/scan',{})]);
+    const [start,duplicate] = await Promise.all([call('/scan',{}),call('/scan',{})]);
+    assert.equal(start.status,202);
+    assert.ok(start.data.scanId);
+    assert.equal(start.data.scanId,duplicate.data.scanId);
+    assert.equal((await call('/scans/'+start.data.scanId,undefined,c)).status,404);
+    assert.equal((await call('/scans/'+start.data.scanId+'/retry',{},c)).status,404);
     let result;
     for (let i=0;i<150;i++) {
       result = (await call()).data;
-      if (result.status!=='running') break;
+      if (!['queued','running','retrying'].includes(result.status)) break;
       await delay(200);
     }
-    assert.equal(result.status,'idle');
+    assert.equal(result.status,'completed');
+    assert.equal((await call('/scans/'+start.data.scanId)).data.completed,1);
+    assert.equal((await call('/scan',{})).status,200);
     assert.equal(result.scanned,1);
     assert.equal(result.card.color,'b');
     assert.equal(JSON.stringify(result).includes('d8h4'),false);
@@ -133,15 +140,7 @@ test('offline commentary identifies the supporting piece from the resulting boar
   assert.match(result.fact,/with checkmate. The bishop on c4 guards f7/);
 });
 
-test('queue deduplicates players, limits admission, and cancels outstanding work on shutdown',async()=>{
-  const queue = require('../training/queue').queue();
-  for (let i=0;i<8;i++) assert.ok(queue.enqueue('player'+i));
-  assert.ok(queue.enqueue('player0'));
-  assert.equal(queue.enqueue('extra'),false);
-  assert.equal(queue.metrics().queuedOrRunning,8);
-  await queue.close();
-  assert.equal(queue.metrics().queuedOrRunning,0);
-  assert.equal(queue.enqueue('again'),false);
+test('cancelling an analysis interrupts the isolated engine',async()=>{
   await assert.rejects(run({pgn:'1. e4',color:'w'},AbortSignal.abort()),{name:'AbortError'});
 });
 

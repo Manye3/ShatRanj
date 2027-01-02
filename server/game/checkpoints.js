@@ -15,9 +15,10 @@ function document(state, generation) {
 // committed without its reply. The room manager must read back before continuing.
 function checkpoints(collection) {
   const pending = [];
-  async function single({filter,replacement}, session) {
+  async function single({filter,replacement,update}, session) {
     const options = session ? {session} : {writeConcern:durability};
-    const result = await collection.replaceOne(filter,replacement,options);
+    const result = update ? await collection.updateOne(filter,update,options)
+      : await collection.replaceOne(filter,replacement,options);
     if (result.matchedCount !== 1) throw Error('Checkpoint conflict');
   }
 
@@ -26,7 +27,7 @@ function checkpoints(collection) {
     if (pending.length) setImmediate(flush);
     if (batch.length > 1) {
       try {
-        const operations = batch.map(({change})=>({replaceOne:change}));
+        const operations = batch.map(({change})=>change.update ? {updateOne:change} : {replaceOne:change});
         const result = await collection.bulkWrite(operations,{ordered:false,writeConcern:durability});
         if (result.matchedCount === batch.length) {
           for (const item of batch) item.resolve();
@@ -40,7 +41,18 @@ function checkpoints(collection) {
   }
 
   return function replace(room, previous, generation, session) {
-    const change = { filter:selector(previous,generation), replacement:document(room,generation) };
+    const filter = selector(previous,generation);
+    let change;
+    if (!session && room.phase === 'active' && previous.phase === 'active' && room.last &&
+        room.round === previous.round && room.ply === previous.ply + 1) {
+      // Normal moves replace changed fields, leaving players, votes and
+      // presence untouched. Match the exact same owner, round and revision.
+      const fields = {};
+      for (const key of Object.keys(room)) {
+        if (room[key] !== previous[key]) fields['state.'+key] = room[key];
+      }
+      change = {filter,update:{$set:fields}};
+    } else change = {filter,replacement:document(room,generation)};
     if (session || room.phase !== 'active' || !room.ply) return single(change,session);
     return new Promise((resolve,reject)=>{
       if (!pending.length) setImmediate(flush);

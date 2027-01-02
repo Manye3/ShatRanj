@@ -24,6 +24,57 @@ test('an account outage preserves a private deep link and never substitutes exam
   expect(samples).toEqual([]);
 });
 
+test('training retains a due puzzle through backpressure, partial completion and a targeted retry', async ({page})=>{
+  await page.setViewportSize({width:360,height:740});
+  const scanId = 'a'.repeat(24);
+  const card = {id:'b'.repeat(24),opponent:'Opponent',turn:4,color:'w',mate:true,version:0,
+    fen:'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
+    misses:0,hint:null,sessions:0};
+  let loads = 0, polls = 0, submits = 0;
+  let status = 'idle';
+  const summary = ()=>({scanId,status,total:2,failed:status==='partial'?1:0,
+    completed:status==='completed'?2:status==='partial'||status==='retrying'?1:0,reasons:[]});
+  await page.route('**/api/auth/me',route=>route.fulfill({json:{id:'player',username:'Player',rating:1200}}));
+  await page.route('**/api/training',route=>{
+    loads++;
+    return route.fulfill({json:{...summary(),card,remaining:status==='idle'?2:0,scanned:1,due:1,
+      progress:{recent:{total:0},previous:{total:0}}}});
+  });
+  await page.route('**/api/training/scan',route=>{
+    if (++submits===1) return route.fulfill({status:503,headers:{'Retry-After':'1'},json:{message:'Busy'}});
+    status = 'queued';
+    return route.fulfill({status:202,json:summary()});
+  });
+  await page.route('**/api/training/scans/'+scanId,route=>{
+    status = ['running','partial','completed'][polls++];
+    return route.fulfill({json:summary()});
+  });
+  await page.route('**/api/training/scans/'+scanId+'/retry',route=>{
+    status = 'retrying';
+    return route.fulfill({status:202,json:summary()});
+  });
+  await page.route('**/api/training/'+card.id+'/attempt',route=>route.fulfill({json:{
+    card:{...card,version:1,hint:'Look at the queen.'},
+  }}));
+  await page.goto('/training');
+  const scan = page.getByRole('button',{name:'Analyze my games'});
+  await scan.click();
+  await expect(page.getByRole('alert')).toContainText('Training is busy');
+  await expect(scan).toBeDisabled();
+  await scan.click();
+  await expect(page.getByText(/Waiting for Stockfish/)).toBeVisible();
+  await page.getByRole('button',{name:'Hint'}).click();
+  await expect(page.getByText(/Analyzing your games/)).toBeVisible();
+  await expect(page.getByText(/Some games could not be analyzed/)).toBeVisible();
+  await page.getByRole('button',{name:'Retry failed games'}).click();
+  await expect(page.getByText(/Analysis will retry/)).toBeVisible();
+  await expect(page.getByText(/Analysis complete/)).toBeVisible();
+  await expect(page.getByText('Look at the queen.')).toBeVisible();
+  expect(polls).toBe(3);
+  expect(loads).toBe(3);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(360);
+});
+
 test('keyboard discovery, failed report load, retry and return to the training board', async ({page}) => {
   await page.setViewportSize({width:360,height:720});
   await page.goto('/');
@@ -155,4 +206,25 @@ test('two days later a guest can load a new page after a startup interstitial', 
   await link.click();
   await expect(page.getByText('38 of 62 · All choices')).toBeVisible();
   expect(checks).toBe(2);
+});
+
+test('shared-network sign-in honors the retry delay and keeps form input', async ({page})=>{
+  await page.goto('/login');
+  const user = page.getByLabel('Username');
+  const submit = page.locator('form button[type="submit"]');
+  await user.fill('ClubPlayer');
+  await page.getByLabel('Password',{exact:true}).fill('synthetic input');
+  let calls=0;
+  await page.route('**/api/auth/login',route=>{
+    if (++calls===1) return route.fulfill({status:429,headers:{'Retry-After':'2'},json:{message:'Busy'}});
+    return route.fulfill({status:401,json:{message:'Retry received'}});
+  });
+  await submit.click();
+  await expect(page.getByText(/Try again in \d+ seconds/)).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await expect(user).toHaveValue('ClubPlayer');
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByText('Retry received')).toBeVisible();
+  expect(calls).toBe(2);
 });

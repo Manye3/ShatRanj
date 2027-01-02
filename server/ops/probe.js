@@ -25,7 +25,8 @@ async function probe(origin, expected, token, request = fetch) {
   assert.ok(metrics.ready && metrics.revision === expected, 'Metrics mismatch');
   return { revision:expected, ready:true, active:metrics.rooms.phases.active, settling:metrics.rooms.phases.settling,
     checkpointFailures:metrics.rooms.checkpointFailures, settlementFailures:metrics.rooms.settlementFailures,
-    analysisFailures:metrics.training.failures, queued:metrics.training.queuedOrRunning, errors:metrics.errors };
+    analysisFailures:metrics.training.failures, queued:metrics.training.queued, running:metrics.training.running,
+    retrying:metrics.training.retrying, oldestWaitMs:metrics.training.oldestWaitMs, errors:metrics.errors };
 }
 if (require.main === module) {
   const { CLIENT_URL, EXPECTED_REVISION, METRICS_TOKEN } = process.env;

@@ -66,10 +66,10 @@ test('training backfill preserves attempts and computes later-game transfer priv
     let status;
     for(let i=0;i<160;i++){
       status=(await f.api('training',null,b.cookie)).data.status;
-      if (status!=='running') break;
+      if (!['queued','running','retrying'].includes(status)) break;
       await delay(250);
     }
-    assert.equal(status,'idle');
+    assert.equal(status,'completed');
     const {data}=await f.api('training/insights',null,b.cookie);
     assert.equal(data.games,2);
     const mate=data.groups[1];

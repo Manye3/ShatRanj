@@ -11,6 +11,26 @@ const user = id => ({ id, username: id, rating: 1200 });
 const round = () => newRound('test','round','3+2',user('Alice'), 0, user('Bob'));
 const open = { move: { from: 'e2', to: 'e4' } };
 
+test('equal final FENs with different histories keep their own repetition counts', () => {
+  for (const line of [
+    'Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8',
+    'Nf3 Nf6 Nc3 Nc6 Nb1 Nb8 Ng1 Ng8',
+  ]) {
+    const game = round(), board = new Chess(), reference = new Chess();
+    for (const san of line.split(' ')) {
+      const move = reference.move(san);
+      const previous = structuredClone(game);
+      const next = {...game};
+      play(next,game.turn,'makeMove',{move},game.ply+1,board);
+      assert.deepEqual(game,previous);
+      assert.equal(next.fen,reference.fen());
+      assert.equal(next.phase==='settling',reference.isGameOver());
+      Object.assign(game,next);
+    }
+    assert.equal(game.end?.termination,line.includes('Nc3') ? undefined : 'threefold_repetition');
+  }
+});
+
 test('reject unknown clocks, invalid moves, wrong turn and move before both seats', () => {
   assert.throws(() => newRound('a','r','0+0',user('A'),0));
   const wait = newRound('a','r','1+0',user('A'),0);

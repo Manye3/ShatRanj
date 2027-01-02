@@ -56,11 +56,11 @@ function serve(app, origin) {
 function monitor(app, config, read) {
   if (!config.metricsToken) return;
   const expected = Buffer.from('Bearer ' + config.metricsToken);
-  app.get('/api/metrics', (req, res) => {
+  app.get('/api/metrics', async (req, res) => {
     const token = Buffer.from(req.get('Authorization') || '');
     if (token.length !== expected.length || !timingSafeEqual(token, expected))
       return res.status(401).json({ message: 'Monitoring credentials required' });
-    res.json(read());
+    res.json(await read());
   });
 }
 module.exports = { fingerprint, serve, monitor };

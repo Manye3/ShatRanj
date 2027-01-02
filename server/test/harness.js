@@ -14,7 +14,8 @@ async function fixture(mongo, provider = null, relay = null) {
       headers: { 'Content-Type': 'application/json', ...(cookie && { cookie }), ...headers },
       body: body ? JSON.stringify(body) : undefined,
     });
-    return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+    return { status: response.status, data: await response.json(), retryAfter: response.headers.get('retry-after'),
+      cookie: response.headers.get('set-cookie')?.split(';')[0] };
   }
   const register = name => api('auth/register', { username: name, password });
   async function connect(cookie) {

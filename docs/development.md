@@ -102,12 +102,13 @@ Each pair plays 12 half-moves and repeats with colors reversed. During the remat
 
 `databaseWrites` measures elapsed time for room driver calls including batching at the driver and storage layers. `cpuMs` covers the Node process running both clients and server. It excludes the separate MongoDB and Stockfish processes. `movesPerSecond` includes the scripted 150 ms pauses, so it describes this workload rather than maximum throughput. Compare paired runs on the same host and inspect mixed and base results separately.
 
-| Concurrent clients | Rooms | Move deliveries | Median | p95 | p99 | Maximum |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 50 | 25 | 1,800 | 29.4 ms | 51.9 ms | 79.2 ms | 81.1 ms |
-| 100 | 50 | 3,600 | 45.2 ms | 69.4 ms | 99.9 ms | 102.9 ms |
+| Workload with 100 clients in 50 rooms | Deliveries | Median | p95 | p99 | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Play only | 3,600 | 56.33 ms | 146.34 ms | 169.07 ms | 171.03 ms |
+| Play, Expert bot and Stockfish | 3,600 | 48.65 ms | 163.98 ms | 221.88 ms | 224.56 ms |
+| Both rounds | 7,200 | 54.16 ms | 159.95 ms | 202.96 ms | 224.56 ms |
 
-These are local results on an Intel Core i5-1335U running Windows, Node 24 and MongoDB 8. Each row pools both rounds from three runs with training enabled. The JSON field `ms` gives the four timing columns for each round. To reproduce the pooled percentiles, combine the `samplesMs` arrays for one client count, sort numerically and take the nearest rank. Timing varies with load and hardware.
+Six local runs on a Windows laptop with an Intel Core i5-1335U, Node 24 and MongoDB 8. The JSON field `ms` lists the four timing columns in order. Combine the `samplesMs` arrays for each workload, sort numerically and use nearest rank. The 50 moves in each wave share the same opening and can share a database write. Host load affects the result. Internet transit, rendering and sustained production traffic require separate measurement.
 
 ### Evaluate coaching
 

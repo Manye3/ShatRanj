@@ -85,6 +85,22 @@ function expire(room, now) {
   return true;
 }
 
+// Rooms often share opening positions. Only these two tests depend solely on
+// the position. In particular, equal FENs do not imply equal repetition counts.
+const endings = new Map();
+function drawReason(chess, fen) {
+  let position = endings.get(fen);
+  if (!position) {
+    position = { stale: chess.isStalemate(), insufficient: chess.isInsufficientMaterial() };
+    if (endings.size >= 2048) endings.delete(endings.keys().next().value);
+    endings.set(fen, position);
+  }
+  if (position.stale) return 'stalemate';
+  if (chess.isThreefoldRepetition()) return 'threefold_repetition';
+  if (position.insufficient) return 'insufficient_material';
+  if (chess.isDrawByFiftyMoves()) return 'fifty_move_rule';
+}
+
 function move(room, color, input, now, chess) {
   requireRule(room.turn === color, 'Not your turn');
   requireRule(input && typeof input === 'object' && typeof input.from === 'string' &&
@@ -104,17 +120,16 @@ function move(room, color, input, now, chess) {
   room.turn = chess.turn();
   room.draw = null;
   room.ply++;
-  room.fen = chess.fen();
+  room.fen = action.after;
   room.last = { from: action.from, to: action.to, san: action.san };
   // Record the SAN already computed by chess.js. Exporting the whole game
   // here would replay every preceding move on every turn.
   const prefix = color === 'w' ? Math.ceil(room.ply / 2) + '. ' : '';
   room.pgn += (room.pgn ? ' ' : '') + prefix + action.san;
-  if (chess.isCheckmate()) finish(room, win(color), 'checkmate', now, chess);
-  else if (chess.isDraw()) {
-    const reason = chess.isStalemate() ? 'stalemate' : chess.isThreefoldRepetition() ?
-      'threefold_repetition' : chess.isInsufficientMaterial() ? 'insufficient_material' : 'fifty_move_rule';
-    finish(room, 'draw', reason, now, chess);
+  if (action.san.endsWith('#')) finish(room, win(color), 'checkmate', now, chess);
+  else {
+    const reason = drawReason(chess, room.fen);
+    if (reason) finish(room, 'draw', reason, now, chess);
   }
 }
 

@@ -63,10 +63,10 @@ async function start(config = settings(), provider = createProvider(process.env)
   app.use(cors(corsOptions), parseCookies, express.json({ limit: '48kb' }));
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', revision, rated: available(), uptime: process.uptime() }));
   app.get('/api/ready', (_req, res) => res.status(available() ? 200 : 503).json({ rated: available() }));
-  release.monitor(app, config, () => ({
+  release.monitor(app, config, async () => ({
     revision, certificateExpiry, ready: available(), uptime: process.uptime(), rssBytes: process.memoryUsage().rss,
     sockets: io.engine.clientsCount, requests, errors, rooms: rooms.metrics(),
-    training: training.metrics(), coaching: provider ? provider.usage?.() || 'configured' : 'offline',
+    training: await training.metrics(), coaching: provider ? provider.usage?.() || 'configured' : 'offline',
   }));
   app.use('/api', limit(300, 60000));
   const sample = require('./training/example')();
@@ -75,7 +75,7 @@ async function start(config = settings(), provider = createProvider(process.env)
   // A local guest-only installation has no session to restore.
   if (!config.mongo) app.get('/api/auth/me', (_req,res) => res.status(401).json({ message: 'Guest mode' }));
   app.use('/api', (_req, res, next) => available() ? next() :
-    res.status(503).json({ message: 'Accounts and online matches are offline. Guest bot games are available.' }));
+    res.set('Retry-After','10').status(503).json({ message: 'Accounts and online matches are offline. Guest bot games are available.' }));
   app.use('/api/auth', require('./routes/authRoutes'));
   app.use('/api/users', require('./routes/userRoutes'));
   app.use('/api/games', require('./routes/gameRoutes'));
@@ -102,6 +102,7 @@ async function start(config = settings(), provider = createProvider(process.env)
     if (config.mongo) {
       await rooms.start(config.production);
       ready = true;
+      training.start(transactions,available);
     }
     await new Promise((resolve, reject) => {
       server.once('error', reject);

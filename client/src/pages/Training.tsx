@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { dashboard, scanGames, type Dashboard } from '@/lib/api'
+import { isAxiosError } from 'axios'
+import { dashboard, scanGames, getScan, type Dashboard, type Scan } from '@/lib/api'
 import TrainingBoard, { example } from '@/components/game/TrainingBoard'
 
 function Progress({data}:{data:Dashboard}) {
@@ -23,41 +24,112 @@ function Progress({data}:{data:Dashboard}) {
   </aside>
 }
 
+function activeId(scan?:Scan) {
+  if (scan?.status === 'queued' || scan?.status === 'running' || scan?.status === 'retrying') return scan.scanId
+}
+
+function retryDelay(error:unknown) {
+  const seconds = isAxiosError(error) && Number(error.response?.headers['retry-after'])
+  return seconds && seconds > 0 ? Math.min(120, seconds) : 0
+}
+
+function ScanProgress({scan}:{scan:Scan}) {
+  if (scan.status === 'idle') return null
+  const label = {
+    queued:'Waiting for Stockfish', running:'Analyzing your games', retrying:'Analysis will retry shortly',
+    failed:'Analysis failed', partial:'Some games could not be analyzed', completed:'Analysis complete',
+  }[scan.status]
+  return <p className="mb-4" role="status">
+    {label} · {scan.completed} of {scan.total} analyzed{scan.failed > 0 && ', '+scan.failed+' failed'}.
+    {activeId(scan) && ' You can leave this page.'}
+    {scan.reasons?.includes('invalid_game') && ' A saved game has invalid moves. Retry after correction.'}
+  </p>
+}
+
 function TrainingPlan({member}:{member:boolean}) {
   const [data, setData] = useState<Dashboard>()
   const [refresh, setRefresh] = useState(0)
-  const [pending, setPending] = useState(member)
-  const [failed, setFailed] = useState(false)
+  const [job, setJob] = useState<Scan>()
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState('')
+  const [wait, setWait] = useState(0)
   const [complete, setComplete] = useState(false)
+  const scanId = activeId(job)
   function reload() {
-    setPending(member)
-    setFailed(false)
+    setData(undefined)
+    setJob(undefined)
+    setFailed('')
     setComplete(false)
     setRefresh(r=>r+1)
   }
   useEffect(()=>{
+    if (!wait) return
+    const timer = window.setTimeout(()=>setWait(0),wait*1000)
+    return ()=>clearTimeout(timer)
+  },[wait])
+  useEffect(()=>{
     if (!member) return
-    let active = true
-    let timer:number
-    async function sync() {
-      try {
-        const result = await dashboard()
-        if (!active) return
-        setData(result)
-        if (result.status === 'running') timer = window.setTimeout(sync, 1800)
-        else setPending(false)
-      } catch {
-        if (active) { setFailed(true); setPending(false) }
-      }
-    }
-    void sync()
-    return ()=>{ active = false; clearTimeout(timer) }
+    const controller = new AbortController()
+    const {signal} = controller
+    dashboard(signal).then(result=>{
+      if (signal.aborted) return
+      setData(result)
+      setJob(result)
+    }).catch(()=>{
+      if (!signal.aborted) setFailed('Training could not sync. Check your connection and sign-in.')
+    })
+    return ()=>controller.abort()
   }, [refresh, member])
 
-  async function scan() {
+  const saved = data && data.status !== 'idle' ? data.completed : 0
+  useEffect(()=>{
+    if (!scanId) return
+    const id = scanId
+    const controller = new AbortController()
+    const {signal} = controller
+    let delay = 1200
+    let timer = window.setTimeout(poll, delay)
+    async function poll() {
+      try {
+        const result = await getScan(id,signal)
+        if (signal.aborted) return
+        if (result.status === 'idle' || !activeId(result) || result.completed !== saved) {
+          const fresh = await dashboard(signal)
+          if (signal.aborted) return
+          // Keep a live attempt or its answer on screen until the player moves on.
+          setData(current=>({...fresh,card:current?.card ?? fresh.card}))
+          setJob(fresh)
+          if (!activeId(fresh)) return
+        } else setJob(result)
+        delay = Math.min(5000,Math.ceil(delay*1.5))
+      } catch (error) {
+        if (signal.aborted) return
+        delay = retryDelay(error)*1000
+        if (!delay) {
+          setFailed('Could not check analysis. Your saved progress is safe.')
+          return
+        }
+      }
+      timer = window.setTimeout(poll, delay)
+    }
+    return ()=>{ controller.abort(); clearTimeout(timer) }
+  },[scanId,saved])
+
+  async function scan(retryId?:string) {
     setPending(true)
-    try { await scanGames(); reload() }
-    catch { setPending(false); setFailed(true) }
+    setFailed('')
+    try {
+      const result = await scanGames(retryId)
+      if (result.status === 'idle') {
+        const fresh = await dashboard()
+        setData(current=>({...fresh,card:current?.card ?? fresh.card}))
+        setJob(fresh)
+      } else setJob(result)
+    } catch (error) {
+      const seconds = retryDelay(error)
+      setWait(seconds)
+      setFailed(seconds ? 'Training is busy. Try again in '+seconds+' seconds.' : 'Could not start analysis. Refresh to check its status.')
+    } finally { setPending(false) }
   }
 
   return <div className="max-w-[1060px] mx-auto px-4 sm:px-6 py-8">
@@ -66,19 +138,21 @@ function TrainingPlan({member}:{member:boolean}) {
       <div className="flex flex-wrap items-center gap-4">
       <Link className="action" to="/progress">{member ? 'View progress' : 'Explore sample progress'}</Link>
       {!member ? <Link className="text-gold-light" to="/login?next=training">Sign in for personal lessons</Link> :
-        !pending && !complete && !!data?.remaining && <button className="action primary" onClick={scan}>Analyze my games</button>}
+        !scanId && !complete && !!data?.remaining && <button className="action primary" disabled={pending || !!wait} onClick={()=>scan()}>Analyze my games</button>}
+      {!complete && (job?.status === 'failed' || job?.status === 'partial') &&
+        <button className="action" disabled={pending || !!wait} onClick={()=>scan(job.scanId)}>Retry failed games</button>}
       </div>
     </div>
+    {failed && <p role="alert" className="mb-4">{failed} <button disabled={!!wait} className="action" onClick={reload}>Refresh</button></p>}
+    {job && <ScanProgress scan={job}/>}
     {!member ? <TrainingBoard key={refresh} initial={example} onNext={reload} onComplete={()=>{}}/> :
-      failed ? <p role="alert">Training could not sync. Check your connection and sign-in. <button className="action" onClick={reload}>Retry</button></p> :
-      pending ? <p role="status">{data ? 'Checking your recent games with Stockfish… You can leave this page.' : 'Loading training…'}</p> :
+      !data && !failed ? <p role="status">Loading training…</p> :
       data && <>
-        {data.status === 'failed' && <p role="alert" className="mb-4">Analysis stopped early. Your saved puzzles are safe. Try analyzing again.</p>}
         {data.card ? <TrainingBoard key={refresh} initial={data.card} onNext={reload} onComplete={()=>setComplete(true)}/> :
-          <div className="rounded-xl p-6 md:p-10 bg-dark-card border border-dark-border space-y-4">
+          !scanId && <div className="rounded-xl p-6 md:p-10 bg-dark-card border border-dark-border space-y-4">
             <p className="eyebrow">Stockfish 18 Lite</p>
             <h2 className="display text-3xl">{data.remaining ? 'Find a missed chance' : data.upcoming ? 'You’re caught up' :
-              data.scanned ? 'No clear tactic found' : 'Play your first game'}</h2>
+              data.scanned ? 'No clear tactic found' : job?.status === 'failed' ? 'No puzzle available' : 'Play your first game'}</h2>
             <p className="text-stone-300 max-w-xl">{data.upcoming ? 'Next review · '+new Date(data.upcoming).toLocaleString() :
               'Complete an online game, then analyze it here. Each game can yield one puzzle when the engine finds a clear improvement.'}</p>
             <Link className="action" to="/lobby">Play online</Link>

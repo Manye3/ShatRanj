@@ -84,12 +84,19 @@ export type Lesson = {
   original:string[]; due?:string; theme:string; engine?:string; scanNodes?:number; confirmNodes?:number
   perspective:string; best?:Score; played?:Score
 }
-export type Dashboard = {
-  scanned:number; remaining:number; status:'running'|'failed'|'idle'; due:number; upcoming:string|null
+export type Scan = {status:'idle'} | {
+  status:'queued'|'running'|'retrying'|'completed'|'partial'|'failed'
+  scanId:string; total:number; completed:number; failed:number; reasons:string[]; retryAt?:string
+}
+export type Dashboard = Scan & {
+  scanned:number; remaining:number; due:number; upcoming:string|null
   card:Card|null; progress:{recent:Performance; previous:Performance; focus:{theme:string; count:number}|null}
 }
-export const dashboard = () => API.get<Dashboard>('/training').then(r => r.data)
-export const scanGames = () => API.post('/training/scan', {})
+export const dashboard = (signal?:AbortSignal) => API.get<Dashboard>('/training',{signal}).then(r => r.data)
+export const scanGames = (retryId?:string) =>
+  API.post<Scan>(retryId ? '/training/scans/'+retryId+'/retry' : '/training/scan', {}).then(r => r.data)
+export const getScan = (id:string, signal:AbortSignal) =>
+  API.get<Scan>('/training/scans/'+id,{signal}).then(r => r.data)
 export const attempt = (card:Card, action:string, move?:string) =>
   API.post<{card:Card; lesson?:never}|{card?:never; lesson:Lesson}>('/training/'+card.id+'/attempt',
     {version:card.version, action, move}).then(r => r.data)

@@ -4,6 +4,27 @@ const {checkpoints} = require('../game/checkpoints');
 
 const active = id => ({id, round:'round1', phase:'active', ply:3, revision:6});
 const before = id => ({...active(id),revision:5,ply:2});
+test('partial bulk acknowledgement retries the same guarded move delta with durable writes', async () => {
+  const changes = [], players = {w:'white',b:'black'};
+  const save = checkpoints({
+    async bulkWrite(ops) {
+      changes.push(...ops.map(op=>op.updateOne));
+      return {matchedCount:1};
+    },
+    async updateOne(filter,update,options) {
+      assert.deepEqual(options.writeConcern,{w:'majority',j:true});
+      assert.deepEqual({filter,update},changes.find(c=>c.filter._id===filter._id));
+      return {matchedCount:filter._id==='a' ? 0 : 1};
+    },
+  });
+  const last = {from:'f1',to:'c4'};
+  const changeset = await Promise.allSettled(['a','b'].map(id=>save(
+    {...active(id),players,draw:null,last},{...before(id),players,draw:'b'},4)));
+  assert.deepEqual(changes[0].filter,{_id:'a',generation:4,'state.round':'round1','state.revision':5,'state.phase':'active'});
+  assert.deepEqual(changes[0].update.$set,{'state.draw':null,'state.last':last,'state.ply':3,'state.revision':6});
+  assert.match(changeset[0].reason.message,/Checkpoint conflict/);
+  assert.equal(changeset[1].status,'fulfilled');
+});
 test('concurrent rooms share a durable checkpoint but settlement stays in its own transaction', async () => {
   const batches = [], direct = [];
   const save = checkpoints({

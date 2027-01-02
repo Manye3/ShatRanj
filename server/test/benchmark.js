@@ -13,7 +13,7 @@ const Room = require('../models/Room');
 function measureWrites() {
   const durations = [];
   const originals = new Map();
-  for (const name of ['bulkWrite', 'replaceOne']) {
+  for (const name of ['bulkWrite', 'replaceOne', 'updateOne']) {
     const original = Room.collection[name];
     originals.set(name, original);
     Room.collection[name] = async function (...args) {
@@ -169,10 +169,10 @@ async function run() {
         let plan;
         for (let i=0; i<200; i++) {
           plan=(await app.api('training',null,trainee)).data;
-          if (plan.status !== 'running') break;
+          if (!['queued','running','retrying'].includes(plan.status)) break;
           await delay(250);
         }
-        assert.equal(plan.status,'idle');
+        assert.equal(plan.status,'completed');
         assert.equal(plan.scanned,1);
         console.log('Concurrent postgame analysis completed');
       }

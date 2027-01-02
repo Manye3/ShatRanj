@@ -71,8 +71,15 @@ function themeOf(san) {
 
 async function analyze(pgn, color) {
   const chess = new Chess();
-  chess.loadPgn(pgn);
-  const turns = chess.history({ verbose: true }).filter(move => move.color === color).slice(-maxTurns);
+  let history;
+  try {
+    chess.loadPgn(pgn);
+    history = chess.history({ verbose: true });
+    if (history.length === 0) throw Error('Empty game');
+  } catch {
+    throw Object.assign(Error('Invalid game record'),{code:'INVALID_GAME'});
+  }
+  const turns = history.filter(move => move.color === color).slice(-maxTurns);
   const search = await stockfish();
   const counts = new Map();
   let puzzle, largest = 0;

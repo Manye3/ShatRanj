@@ -5,7 +5,7 @@ const { analyze } = require('./analyze');
 process.once('message', async ({ pgn, color }) => {
   try {
     process.send(await analyze(pgn, color), () => process.exit(0));
-  } catch {
-    process.exit(1);
+  } catch (error) {
+    process.exit(error.code === 'INVALID_GAME' ? 2 : 1);
   }
 });

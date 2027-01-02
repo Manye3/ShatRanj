@@ -11,11 +11,11 @@ function bucket(capacity, windowMs, maxKeys = 10000) {
   };
 }
 
-function limit(capacity, ms) {
+function limit(capacity, ms, identify = req=>req.ip) {
   const consume = bucket(capacity, ms);
   return (req, res, next) => {
-    if (consume(req.ip)) return next();
-    res.set('Retry-After', String(Math.ceil(ms / capacity / 1000)));
+    if (consume(identify(req))) return next();
+    res.set('Retry-After', String(Math.max(1,Math.ceil(ms / capacity / 1000))));
     res.status(429).json({ message: 'Too many requests. Please wait and retry.' });
   };
 }

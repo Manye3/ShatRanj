@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { toast } from 'sonner'
+import { isAxiosError } from 'axios'
 
 export default function Login() {
   const { user, login, register, loading } = useAuth()
@@ -14,12 +15,19 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [confirmPw, setConfirmPw] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [wait, setWait] = useState(0)
+
+  useEffect(()=>{
+    if (!wait) return
+    const timer = window.setTimeout(()=>setWait(wait-1),1000)
+    return ()=>clearTimeout(timer)
+  },[wait])
 
   useEffect(() => { if (!loading && user) navigate(destination, { replace: true }) }, [user, loading, navigate, destination])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!username || !password) return
+    if (!username || !password || submitting || wait) return
     if (tab === 'register' && password !== confirmPw) {
       toast.error('Passwords do not match')
       return
@@ -32,8 +40,11 @@ export default function Login() {
     try {
       if (tab === 'login') await login(username, password)
       else await register(username, password)
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || err?.message || 'Something went wrong')
+    } catch (err) {
+      const response = isAxiosError(err) ? err.response : undefined
+      const seconds = Number(response?.headers['retry-after'])
+      if (seconds > 0) setWait(Math.min(120, Math.ceil(seconds)))
+      toast.error(response?.data?.message || 'Could not connect. Please try again.')
     } finally {
       setSubmitting(false)
     }
@@ -83,7 +94,8 @@ export default function Login() {
             Choose 3–20 letters, digits, underscores or hyphens and a password of at least 15 characters (72 bytes maximum).
             Your username, rating and online match history are public.
           </p>}
-          <button type="submit" disabled={submitting}
+          {wait > 0 && <p role="status" className="text-sm text-stone-300">Try again in {wait} seconds.</p>}
+          <button type="submit" disabled={submitting || wait > 0}
             className="w-full py-2.5 bg-gold hover:bg-gold-dark text-black font-semibold rounded-lg transition-all disabled:opacity-50">
             {submitting ? <span className="flex items-center justify-center gap-2"><span className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" /> {tab === 'login' ? 'Signing in...' : 'Creating account...'}</span>
               : tab === 'login' ? 'Sign In' : 'Create Account'}

@@ -1,7 +1,8 @@
 const router = require('express').Router();
 const { register, login, logout, me } = require('../controllers/authController');
 const { limit } = require('../middleware/limits');
-const credentials = limit(16, 60000);
+// Keep the 16/minute refill rate while allowing a class to sign in together.
+const credentials = limit(24, 90000);
 
 router.post('/register', credentials, register);
 router.post('/login', credentials, login);

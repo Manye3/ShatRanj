@@ -335,7 +335,9 @@ function roomManager(io, transactions, available, relay, timestamp = serverTime)
         throw new RuleError('Position changed. Try again.');
       }
       if (event === 'requestRematch') return rematch(entry, color, now);
-      const next = structuredClone(state);
+      // play replaces the clock, last move and end record. It never mutates
+      // shared nested state. Keep the committed snapshot intact until the ack.
+      const next = { ...state };
       play(next, color, event, data, now, entry.board);
       await commit(entry, next, event !== 'makeMove');
     });
