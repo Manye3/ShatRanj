@@ -35,6 +35,57 @@ async function setup(t) {
   return { m, w, b, db, read: () => Room.findById(state.id).lean() };
 }
 
+test('70 concurrent rooms survive a lost bulk reply without publishing a move twice', async t=>{
+  const db = await database();
+  const m = manager(io,true,()=>true);
+  t.after(async ()=>{ await m.close(); await mongoose.disconnect(); await db.close(); });
+  await connectDB(db.uri);
+  const rooms = Array.from({length:70},(_,i)=>{
+    const id = i.toString(16).padStart(8,'0');
+    const w = socket(player('White'+i)), b = socket(player('Black'+i));
+    const state = newRound(id,storage.roundId(),'10+0',w.data.player,Date.now(),b.data.player);
+    return {id,state,w,b};
+  });
+  await Room.insertMany(rooms.map(({id,state})=>({_id:id,state})));
+  await m.start();
+  await Promise.all(rooms.map(async ({id,w,b})=>{
+    await m.join(w,id);
+    await m.join(b,id);
+  }));
+  const bulk = Room.collection.bulkWrite.bind(Room.collection);
+  let lost = false;
+  t.mock.method(Room.collection,'bulkWrite',async (operations,options)=>{
+    const result = await bulk(operations,options);
+    if (!lost) {
+      lost = true;
+      throw Error('Lost reply after durable commit');
+    }
+    return result;
+  });
+  const publications = [];
+  for (const {b} of rooms) {
+    const emit = b.emit;
+    b.emit = function(name,frame) {
+      if (name==='roomState' && frame.ply===1) publications.push(frame.roomId);
+      return emit.call(this,name,frame);
+    };
+  }
+  const moves = rooms.map(({w},i)=>m.action(w,'makeMove',{...scope(w),move:move(i%2?'e':'d')}));
+  await Promise.all(moves);
+  assert.ok(lost);
+  assert.deepEqual(publications.sort(),rooms.map(r=>r.id));
+  const saved = await Room.find().sort({_id:1}).lean();
+  assert.equal(saved.length,rooms.length);
+  for (const [i,{state}] of saved.entries()) {
+    assert.equal(state.ply,1);
+    assert.equal(state.pgn,i%2?'1. e4':'1. d4');
+    assert.equal(rooms[i].b.frame.fen,state.fen);
+    assert.equal(rooms[i].w.frame.revision,state.revision);
+  }
+  await Promise.all(rooms.map(({b})=>m.action(b,'makeMove',{...scope(b),move:{from:'e7',to:'e5'}})));
+  assert.equal(await Room.countDocuments({'state.ply':2}),70);
+});
+
 test('a committed move survives a lost save acknowledgement and a different retry', async t => {
   const {m,w,b,read} = await setup(t);
   const before = scope(w);

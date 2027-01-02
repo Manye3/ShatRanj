@@ -47,7 +47,7 @@ The [16 opponents](https://play-shatranj.onrender.com/play-ai) have individual c
 | WebRTC | Send media between players. Both players open Video and consent before the call starts. Socket.IO carries signalling. |
 | Workers | Keep minimax search off the browser UI thread and move API search and PGN parsing off the server event loop. A separate process runs Stockfish for postgame lessons. |
 
-The server serializes changes per room. It saves a snapshot before acknowledging a move. Independent active turns arriving in the same event-loop iteration can share one journaled majority write, capped at 64 rooms. An ambiguous or incomplete group result retries each room independently with the same snapshot. Final settlements stay in their own transactions. Clients receive the last move, position and revision, with the complete history sent on join or recovery. A game uses 1+0, 3+2 or 10+0. Clocks run during a disconnect. The earliest of flag fall and the 15-second grace deadline determines the outcome. Waiting rooms expire after 10 minutes. Finished rooms are available for rematches for 5 minutes. A rematch switches colors and gets a new round ID.
+The server serializes changes per room. It saves a snapshot before acknowledging a move. Up to 16 independent turns share a majority-journaled write. A full batch starts immediately. Smaller groups flush on the next event-loop turn. Up to four batches run concurrently, so unrelated rooms can finish while a slower batch is still saving. An ambiguous or incomplete group result retries each room independently with the same snapshot. Final settlements stay in their own transactions. Clients receive the last move, position and revision, with the complete history sent on join or recovery. A game uses 1+0, 3+2 or 10+0. Clocks run during a disconnect. The earliest of flag fall and the 15-second grace deadline determines the outcome. Waiting rooms expire after 10 minutes. Finished rooms are available for rematches for 5 minutes. A rematch switches colors and gets a new round ID.
 
 A terminal position enters `settling`. A transaction writes both players, the game and the finished snapshot together on a replica set. Startup retries pending results. Local standalone mode uses conditional, replay-safe updates but cannot provide multi-document atomicity. The service rejects account and rated requests while the database is unavailable. `/api/health` reports liveness separately from `/api/ready`.
 
@@ -67,7 +67,7 @@ From the repository root, install the [project dependencies](../README.md#try-it
 
 ### Rated game regression checks
 
-With the local test database configured, run `node --test server/test/authority.test.js server/test/checkpoints.test.js server/test/integration.test.js server/test/rules.test.js`. The process tests start a separate Node owner on disposable data and intentionally exercise a crash and lease expiry. These checks never need an Atlas connection. See [ownership and recovery](operations.md#ownership-and-recovery) for the release order and clock rules.
+With the local test database configured, run `node --test server/test/authority.test.js server/test/checkpoints.test.js server/test/integration.test.js server/test/rules.test.js`. The process tests start a separate Node owner on disposable data and intentionally exercise a crash and lease expiry. A 70-room test loses a database reply after a successful write, checks every opponent sees one move, then plays the next turn. These checks never need an Atlas connection. See [ownership and recovery](operations.md#ownership-and-recovery) for the release order and clock rules.
 
 ### Search benchmark
 
@@ -104,11 +104,13 @@ Each pair plays 12 half-moves and repeats with colors reversed. During the remat
 
 | Workload with 100 clients in 50 rooms | Deliveries | Median | p95 | p99 | Maximum |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Play only | 3,600 | 56.33 ms | 146.34 ms | 169.07 ms | 171.03 ms |
-| Play, Expert bot and Stockfish | 3,600 | 48.65 ms | 163.98 ms | 221.88 ms | 224.56 ms |
-| Both rounds | 7,200 | 54.16 ms | 159.95 ms | 202.96 ms | 224.56 ms |
+| Play only | 3,600 | 98.30 ms | 144.60 ms | 163.03 ms | 180.39 ms |
+| Play, Expert bot and Stockfish | 3,600 | 90.09 ms | 144.70 ms | 183.56 ms | 199.31 ms |
+| Both rounds | 7,200 | 93.51 ms | 144.70 ms | 170.96 ms | 199.31 ms |
 
-Six local runs on a Windows laptop with an Intel Core i5-1335U, Node 24 and MongoDB 8. The JSON field `ms` lists the four timing columns in order. Combine the `samplesMs` arrays for each workload, sort numerically and use nearest rank. The 50 moves in each wave share the same opening and can share a database write. Host load affects the result. Internet transit, rendering and sustained production traffic require separate measurement.
+Six runs per version on a Windows laptop with an Intel Core i5-1335U, Node 24 and MongoDB 8. The previous 64-room writer measured 172.83 ms p95 and 196.61 ms p99 in the same series. A synchronized wave of 50 moves now uses four writes. Each room still waits for its own write before the server publishes the move.
+
+The JSON field `ms` lists the four timing columns in order. Combine the `samplesMs` arrays for each workload, sort numerically and use nearest rank. The clients repeat one opening in synchronized waves. Host load affects the result. Internet transit, rendering and sustained production traffic require separate measurement.
 
 ### Evaluate coaching
 

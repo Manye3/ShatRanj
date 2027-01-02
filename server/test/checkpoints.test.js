@@ -38,11 +38,42 @@ test('concurrent rooms share a durable checkpoint but settlement stays in its ow
   const session = {};
   await Promise.all([...Array.from({length:70}, (_,i) => save(active(String(i)),before(String(i)),4)),
     save(active('txn'),before('txn'),4,session)]);
-  assert.deepEqual(batches,[64,6]);
+  assert.deepEqual(batches,[16,16,16,16,6]);
   assert.equal(direct.length,1);
   assert.equal(direct[0].options.session, session);
   assert.equal(direct[0].options.writeConcern, undefined);
   assert.deepEqual(direct[0].filter,{_id:'txn',generation:4,'state.round':'round1','state.revision':5,'state.phase':'active'});
+});
+
+test('bounded batches start early, release independent rooms and never acknowledge an outstanding write', async ()=>{
+  const batches = [], delivered = [];
+  const save = checkpoints({
+    bulkWrite(ops, options) {
+      assert.deepEqual(options.writeConcern,{w:'majority',j:true});
+      const {promise,resolve} = Promise.withResolvers();
+      batches.push({ids:ops.map(op=>op.replaceOne.filter._id),finish:()=>resolve({matchedCount:ops.length})});
+      return promise;
+    },
+  });
+  const submit = id=>save(active(id),before(id),4).then(()=>delivered.push(id));
+  const first = Array.from({length:16},(_,i)=>submit(i));
+  assert.equal(batches.length,1);
+  const rest = Array.from({length:64},(_,i)=>submit(i+16));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(batches.length,4);
+  assert.deepEqual(delivered,[]);
+  batches[1].finish();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(delivered,batches[1].ids);
+  assert.equal(batches.length,5);
+  assert.equal(batches[4].ids[0],64);
+  for (const batch of batches.slice(2)) batch.finish();
+  await Promise.all(rest);
+  assert.equal(delivered.length,64);
+  assert.ok(delivered.every(id=>id>=16));
+  batches[0].finish();
+  await Promise.all(first);
+  assert.equal(new Set(delivered).size,80);
 });
 
 test('ambiguous or partial batch results retry the same snapshot and isolate failed rooms', async () => {

@@ -1,4 +1,6 @@
 const durability = { w:'majority', j:true };
+const batchSize = 16;
+const maxBatches = 4;
 
 function selector(state, generation) {
   return {
@@ -15,6 +17,8 @@ function document(state, generation) {
 // committed without its reply. The room manager must read back before continuing.
 function checkpoints(collection) {
   const pending = [];
+  let inFlight = 0;
+  let scheduled = false;
   async function single({filter,replacement,update}, session) {
     const options = session ? {session} : {writeConcern:durability};
     const result = update ? await collection.updateOne(filter,update,options)
@@ -22,9 +26,7 @@ function checkpoints(collection) {
     if (result.matchedCount !== 1) throw Error('Checkpoint conflict');
   }
 
-  async function flush() {
-    const batch = pending.splice(0,64);
-    if (pending.length) setImmediate(flush);
+  async function write(batch) {
     if (batch.length > 1) {
       try {
         const operations = batch.map(({change})=>change.update ? {updateOne:change} : {replaceOne:change});
@@ -37,7 +39,35 @@ function checkpoints(collection) {
         // Unknown batch outcome. Repeating a guarded change is safe.
       }
     }
-    for (const item of batch) single(item.change).then(item.resolve,item.reject);
+    // Count a retrying batch against the same limit until all its writes settle.
+    await Promise.all(batch.map(item=>single(item.change).then(item.resolve,item.reject)));
+  }
+
+  // The room manager serializes each room. Independent rooms can persist in
+  // parallel, and a slow write must not hold acknowledgements for other batches.
+  function drain() {
+    while (pending.length && inFlight < maxBatches) {
+      const batch = pending.splice(0,batchSize);
+      inFlight++;
+      write(batch).catch(error=>{
+        for (const item of batch) item.reject(error);
+      }).finally(()=>{
+        inFlight--;
+        schedule();
+      });
+    }
+  }
+
+  function schedule() {
+    if (!pending.length || inFlight >= maxBatches) return;
+    if (pending.length >= batchSize) drain();
+    else if (!scheduled) {
+      scheduled = true;
+      setImmediate(()=>{
+        scheduled = false;
+        drain();
+      });
+    }
   }
 
   return function replace(room, previous, generation, session) {
@@ -55,8 +85,8 @@ function checkpoints(collection) {
     } else change = {filter,replacement:document(room,generation)};
     if (session || room.phase !== 'active' || !room.ply) return single(change,session);
     return new Promise((resolve,reject)=>{
-      if (!pending.length) setImmediate(flush);
       pending.push({change,resolve,reject});
+      schedule();
     });
   };
 }
