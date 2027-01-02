@@ -56,6 +56,7 @@ The optional [LangGraph workflow](server/utils/agentTools.js) gives the model tw
 | Local benchmark | Result |
 | --- | --- |
 | [Move delivery](docs/development.md#multiplayer-latency) | **144.70 ms p95** and **170.96 ms p99** from sender to opponent across 7,200 local moves with 100 concurrent clients. |
+| [One-hour load test](docs/development.md#sustained-load-and-recovery) | **100 simulated players** completed 4,966 games with 497 reconnects. All 59,592 moves matched the saved games on replay. |
 | [Training recovery](docs/training.md#what-happens-after-you-request-analysis) | After a forced worker exit, the running scan and the queued scan completed with one study each. |
 | [Minimax search](docs/development.md#search-benchmark) | **5% fewer node visits** across 12 positions. All moves and scores matched the uncached search. |
 | [Offline retrieval](docs/development.md#evaluate-coaching) | The expected note ranked first in **31/36 cases**, up from 25/36 with keywords alone. |

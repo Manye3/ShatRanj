@@ -253,4 +253,5 @@ async function run() {
     }
   } finally { await app?.close(); await db.close(); }
 }
-run().catch(err => { console.error(err); process.exitCode = 1; });
+if (require.main === module) run().catch(err => { console.error(err); process.exitCode = 1; });
+module.exports = { act, deliver, openings, percentile, verifyHistory, waitForState };

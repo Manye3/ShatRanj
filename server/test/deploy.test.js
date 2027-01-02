@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const settings = require('../config/settings');
 const { preflight, checkCertificate } = require('../config/preflight');
 const probe = require('../ops/probe');
+const observer = require('../../ops/watch.cjs');
 const site = require('../../tests/site.cjs');
 const { randomBytes } = require('node:crypto');
 
@@ -33,6 +34,32 @@ test('monitor stops on wrong revision before sending the private monitoring head
   await assert.rejects(probe('https://site.invalid','abcdabcdabcdabcd','private',request),/mismatch/);
   assert.ok(calls.every(c=>!c.Authorization));
   await assert.rejects(probe('http://site.invalid','abcdabcdabcdabcd','private',request),/CLIENT_URL/);
+});
+
+test('monitor reports changes once and cannot clear an incident on a missing sample',()=>{
+  const update = observer();
+  const base = {ready:true, settling:0, checkpointFailures:2, settlementFailures:0,
+    analysisFailures:1, oldestWaitMs:0};
+  assert.deepEqual(update(base),[]);
+  const rising = {...base,checkpointFailures:3,analysisFailures:2,oldestWaitMs:120000};
+  const conditions = ['checkpoint','analysis','training-wait'];
+  assert.deepEqual(update(rising),conditions.map(condition=>({condition,state:'alert'})));
+  assert.deepEqual(update(null),[{condition:'probe',state:'alert'}]);
+  assert.deepEqual(update({ready:true}),[]);
+  assert.deepEqual(update({...rising,oldestWaitMs:0}),['probe',...conditions].map(condition=>({condition,state:'clear'})));
+  assert.deepEqual(update({...base,checkpointFailures:0,analysisFailures:0}),[]);
+});
+
+test('monitor tolerates a transient settlement and reports consecutive pending samples once',()=>{
+  const update = observer();
+  const pending = {ready:true, settling:1, checkpointFailures:0, settlementFailures:0,
+    analysisFailures:0, oldestWaitMs:0};
+  assert.deepEqual(update(pending),[]);
+  assert.deepEqual(update({...pending,settling:0}),[]);
+  assert.deepEqual(update(pending),[]);
+  assert.deepEqual(update(pending),[{condition:'settlement',state:'alert'}]);
+  assert.deepEqual(update(pending),[]);
+  assert.deepEqual(update({...pending,settling:0}),[{condition:'settlement',state:'clear'}]);
 });
 
 test('proxy mode accepts HTTPS forwarding from the configured hop only',async()=>{

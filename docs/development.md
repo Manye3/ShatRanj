@@ -114,6 +114,22 @@ Six runs per version on a Windows laptop with an Intel Core i5-1335U, Node 24 an
 
 The JSON field `ms` lists the four timing columns in order. Combine the `samplesMs` arrays for each workload, sort numerically and use nearest rank. The clients repeat one opening in synchronized waves. Host load affects the result. Internet transit, rendering and sustained production traffic require separate measurement.
 
+### Sustained load and recovery
+
+Build the client first. Both drills use disposable MongoDB replica sets and synthetic players on loopback. Run them separately from timed benchmarks.
+
+| Command | What to check |
+| --- | --- |
+| `npm run test:soak` | Keep 100 authenticated WebSocket clients playing for an hour. Finish the rounds in progress, then replay every saved game and reconcile both player totals and the accepted analysis jobs. |
+| `npm run test:soak -- --clients 10 --seconds 60 --move-ms 1000` | Check the setup quickly. This run cannot establish long-term stability. |
+| `npm run test:resilience` | Run the reconnect, interrupted move, database outage, settlement rollback and delayed training drills. Allow several minutes for the real lease and queue deadlines. |
+
+The [hour test](../server/test/soak.js) varies openings and clocks, alternates seats and mixes chat, draw offers, reconnects, logins, Expert searches and Stockfish analysis. It uses roughly three seconds per move. See the final `verified` record for pooled p50, p95, p99 and maximum times in milliseconds. Reconnect time includes the deliberate offline pause. The ten-second samples measure the application process separately from the players, MongoDB and Stockfish. Compare the heap lows and resident memory across multiple windows. Keep the raw log and the revision with each result.
+
+On 2 January 2027, local build `3210b56d4dd4a6d3` ran for an hour plus 38 seconds to finish open rounds. All 4,966 games replayed correctly, 497 reconnects restored their seats and 112 analysis jobs produced 333 studies. Delivery across 59,592 moves took 21.02 ms at p95 and 30.78 ms at p99, with a maximum of 299.30 ms. These paced clients put less pressure on the write queue than the synchronized test above. Neither workload measures public network latency.
+
+The [recovery drills](../server/test/resilience.js) add 20–60 ms of delay per forwarded TCP chunk in each direction. Three waves disconnect one seat in every room, then wait 250 ms before reconnecting. The database tests close actual loopback connections. They also force one transaction to abort before saving history and pause job claims for two minutes. Expect the two rejected actions in the server log. The tests check the subsequent recovery and [monitor events](operations.md#local-alerts).
+
 ### Evaluate coaching
 
 Run `npm run evaluate:coach` to check board facts and unwanted model outputs. The optional `npm run evaluate:coach -- --live` exercises the model selection path on eight public positions.

@@ -102,6 +102,16 @@ mongorestore --config=/secure/restore.yml --gzip --archive=/secure/release.archi
 
 See the MongoDB reference for [dump options](https://www.mongodb.com/docs/database-tools/mongodump/) and [namespace mapping](https://www.mongodb.com/docs/database-tools/mongorestore/).
 
+### Local alerts
+
+Use `npm run monitor` from a trusted checkout with the same environment as the one-shot probe. The [monitor](../ops/watch.cjs) polls the HTTPS service every 30 seconds after each check and writes JSON lines to standard output. It runs separately from the app. Run it only against an instance you intend to monitor continuously. Polling can prevent a free service from sleeping.
+
+- `poll` records each check. An unavailable, malformed or mismatched response raises `probe`. Missing data cannot clear other alerts.
+- The first valid sample sets the baseline. Increases in checkpoint, settlement or analysis failure counts raise alerts. Two consecutive samples with pending settlements also raise an alert. A queue wait of at least two minutes raises `training-wait`.
+- Each condition emits one `alert` on entry and a `clear` when it stops. A counter alert clears when the count stops rising. Verify the affected operation separately. Pending settlements are aggregate counts and may refer to different games.
+
+Restarting the monitor resets its baseline. Forward events to your own alert receiver and check for missing polls there. The local tests check event generation and recovery only. No notification service is configured by these commands.
+
 ## Optional media relay
 
 Calls use Google's STUN service by default. A direct peer connection can disclose network addresses to the other player. A relay may carry encrypted media and see connection metadata. Explain this and the chosen providers to users before enabling public calls.
