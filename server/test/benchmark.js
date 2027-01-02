@@ -31,6 +31,12 @@ function measureWrites() {
 const User = require('../models/User');
 
 const line = ['e4','e5','Nf3','Nc6','Bb5','a6','Ba4','Nf6','O-O','Be7','Re1','b5'];
+const openings = [
+  line,
+  ['e4','c5','Nf3','d6','d4','cxd4','Nxd4','Nf6','Nc3','a6','Be3','e5'],
+  ['d4','d5','c4','e6','Nc3','Nf6','Bg5','Be7','e3','O-O','Nf3','h6'],
+  ['c4','e5','Nc3','Nf6','Nf3','Nc6','g3','d5','cxd5','Nxd5','Bg2','Nb6'],
+];
 const percentile = (times, p) => Number(times[Math.ceil(times.length * p) - 1].toFixed(2));
 async function act(s, name, data) {
   const ack = await s.sendAction(name,data);
@@ -38,10 +44,47 @@ async function act(s, name, data) {
   return ack;
 }
 
+async function deliver(pair, {from,to,after,color}, times) {
+  const side = color === 'w' ? 0 : 1;
+  const sender = pair[side], opponent = pair[1-side];
+  const {round,roomId,ply,revision} = sender.state;
+  const received = waitForState(opponent, frame=>frame?.round===round && frame.roomId===roomId &&
+    frame.ply===ply+1 && frame.revision===revision+1).then(frame=>{
+    times.push(performance.now()-start);
+    return frame;
+  });
+  const start = performance.now();
+  const [,frame] = await Promise.all([act(sender,'makeMove',{move:{from,to}}),received]);
+  assert.equal(frame.fen,after);
+  assert.equal(sender.state.fen,after);
+}
+
+async function verifyHistory(expected) {
+  const games = await Game.find().select('pgn moves result termination white.userId black.userId').lean();
+  assert.equal(games.length,expected.size);
+  for (const game of games) {
+    const round = String(game._id);
+    const target = expected.get(round);
+    assert.ok(target,'Unexpected persisted round');
+    assert.equal(String(game.white.userId),target.white);
+    assert.equal(String(game.black.userId),target.black);
+    assert.equal(game.result,'draw');
+    assert.equal(game.termination,'draw_agreement');
+    assert.equal(game.moves,target.moves.length);
+    const replay = new Chess();
+    replay.loadPgn(game.pgn);
+    assert.deepEqual(replay.history(),target.moves);
+    assert.equal(replay.fen(),target.fen);
+    expected.delete(round);
+  }
+  assert.equal(expected.size,0);
+  console.log(games.length,'saved games replayed against the expected moves, positions and seats');
+}
+
 // An acknowledgement on one socket is not a delivery barrier on the other.
 // Wait for the state a player would actually see before pressing the next button.
 function waitForState(socket, matches) {
-  if (matches(socket.state)) return Promise.resolve();
+  if (matches(socket.state)) return Promise.resolve(socket.state);
   return new Promise((resolve,reject)=>{
     const timer = setTimeout(()=>{
       socket.off('roomState',receive);
@@ -51,7 +94,7 @@ function waitForState(socket, matches) {
       if (!matches(frame)) return;
       socket.off('roomState',receive);
       clearTimeout(timer);
-      resolve();
+      resolve(frame);
     }
     socket.on('roomState',receive);
   });
@@ -62,6 +105,7 @@ async function run() {
     clients: { type: 'string', default: '50' },
     training: { type: 'boolean', default: false },
     samples: { type: 'boolean', default: false },
+    paced: { type: 'boolean', default: false },
   } });
   const count = Number(values.clients);
   if (!Number.isSafeInteger(count) || count < 2 || count % 2 !== 0)
@@ -72,6 +116,7 @@ async function run() {
     app = await fixture(db.uri);
     const pairs = [];
     const clients = [];
+    const seats = new Map(), expected = new Map();
     let trainee;
     const verifyConnections = () => {
       assert.equal(clients.length, count);
@@ -84,7 +129,9 @@ async function run() {
       let cookie;
       await sessions.create({ cookies:{} }, { cookie(name,value) { cookie=name+'='+value; } }, player);
       if (!i) trainee = cookie;
-      clients.push(await app.connect(cookie));
+      const socket = await app.connect(cookie);
+      clients.push(socket);
+      seats.set(socket,player.id);
     }
     for (let i=0;i<count;i+=2) {
       const pair = clients.slice(i,i+2);
@@ -97,6 +144,7 @@ async function run() {
     for (const mixed of [false,true]) {
       verifyConnections();
       const g = new Chess(), times = [], probes = [];
+      const lines = pairs.map((_,i)=>values.paced ? openings[(i+Number(mixed))%openings.length] : line);
       const loop = monitorEventLoopDelay({resolution:10});
       const writes = measureWrites();
       const cpu = process.cpuUsage();
@@ -121,31 +169,22 @@ async function run() {
         }
       };
       const check = health();
-      for (const san of line) {
-        const side = g.turn() === 'w' ? 0 : 1;
-        const {from,to} = g.move(san);
-        const fen = g.fen();
-        await Promise.all(pairs.map(async pair => {
-          const p = pair[side], q = pair[1-side];
-          const received = new Promise((resolve,reject) => {
-            const timeout = setTimeout(() => reject(Error('Missing opponent frame')),6500);
-            const expectedPly = p.state.ply + 1, revision = p.state.revision + 1;
-            const round = p.state.round, room = p.state.roomId;
-            q.on('roomState', function receivedFrame(frame) {
-              if (frame.round !== round || frame.roomId !== room ||
-                  frame.ply !== expectedPly || frame.revision !== revision) return;
-              q.off('roomState',receivedFrame);
-              clearTimeout(timeout);
-              times.push(performance.now()-start);
-              resolve(frame);
-            });
-          });
-          const start = performance.now();
-          await act(p,'makeMove',{move:{from,to}});
-          assert.equal((await received).fen,fen);
-          assert.equal(p.state.fen,fen);
+      if (values.paced) {
+        // Deterministic per-room offsets. No cross-room move barrier.
+        await Promise.all(pairs.map(async (pair,i)=>{
+          const board = new Chess();
+          await delay((i*37)%301);
+          for (const [ply,san] of lines[i].entries()) {
+            if (ply) await delay(75+(i*71+ply*43)%151);
+            await deliver(pair,board.move(san),times);
+          }
         }));
-        await delay(150);
+      } else {
+        for (const san of line) {
+          const move = g.move(san);
+          await Promise.all(pairs.map(pair=>deliver(pair,move,times)));
+          await delay(150);
+        }
       }
       const elapsedMs = performance.now()-begin;
       const usage = process.cpuUsage(cpu);
@@ -157,7 +196,8 @@ async function run() {
       times.sort((a,b)=>a-b);
       probes.sort((a,b)=>a-b);
       console.log(JSON.stringify({
-        clients:count, rooms:pairs.length, mixed, scan, n:times.length, ms:[.5,.95,.99,1].map(p=>percentile(times,p)),
+        clients:count, rooms:pairs.length, mixed, scan, paced:values.paced, n:times.length,
+        ms:[.5,.95,.99,1].map(p=>percentile(times,p)),
         ...(values.samples && { samplesMs:times.map(ms => Number(ms.toFixed(3))) }),
         loopP95Ms: Number((loop.percentile(95)/1e6).toFixed(2)),
         databaseWrites, cpuMs: Math.round((usage.user+usage.system)/1000),
@@ -176,8 +216,10 @@ async function run() {
         assert.equal(plan.scanned,1);
         console.log('Concurrent postgame analysis completed');
       }
-      await Promise.all(pairs.map(async pair=>{
+      await Promise.all(pairs.map(async (pair,i)=>{
         const round = pair[0].state.round;
+        assert.ok(!expected.has(round),'Reused round ID');
+        expected.set(round,{moves:lines[i],fen:pair[0].state.fen,white:seats.get(pair[0]),black:seats.get(pair[1])});
         await act(pair[0],'offerDraw');
         await waitForState(pair[1],f=>f.round===round && f.draw==='w');
         await act(pair[1],'acceptDraw');
@@ -194,6 +236,7 @@ async function run() {
     assert.equal(await Game.countDocuments(),count);
     assert.equal(await User.countDocuments({ gamesPlayed:2, draws:2 }),count);
     console.log(count, 'completed matches and', count * 2, 'player results verified');
+    await verifyHistory(expected);
     for (const suffix of ['', '?summary=1']) {
       const {data} = await app.api('users/Player0/games'+suffix);
       assert.equal(data.games.length,2);

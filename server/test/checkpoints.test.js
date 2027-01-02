@@ -76,6 +76,36 @@ test('bounded batches start early, release independent rooms and never acknowled
   assert.equal(new Set(delivered).size,80);
 });
 
+test('a retrying batch keeps its slot until its last guarded write settles', async () => {
+  const held = Promise.withResolvers();
+  const retry = Promise.withResolvers();
+  const batches = [], retried = [];
+  const save = checkpoints({
+    async bulkWrite(ops) {
+      const first = ops[0].replaceOne.filter._id;
+      batches.push(first);
+      if (first === 0) throw Error('Lost reply');
+      if (first < 64) await held.promise;
+      return {matchedCount:ops.length};
+    },
+    async replaceOne(filter, doc, options) {
+      retried.push(filter._id);
+      assert.deepEqual(options.writeConcern,{w:'majority',j:true});
+      if (filter._id === 15) await retry.promise;
+      return {matchedCount:1};
+    },
+  });
+  const moves = Array.from({length:80},(_,i)=>save(active(i),before(i),9));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(retried.length,16);
+  assert.deepEqual(batches,[0,16,32,48]);
+  retry.resolve();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(batches,[0,16,32,48,64]);
+  held.resolve();
+  await Promise.all(moves);
+});
+
 test('ambiguous or partial batch results retry the same snapshot and isolate failed rooms', async () => {
   for (const mode of ['ambiguous','partial']) {
     const writes = new Map();

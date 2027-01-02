@@ -98,7 +98,9 @@ npm run benchmark
 
 Run `npm run benchmark -- --clients=100 --training --samples` with the local MongoDB setup above. The [load test](../server/test/benchmark.js) starts a disposable replica set and authenticates one Socket.IO client per player over WebSocket. The default is 50 players. Use an even number for `--clients`.
 
-Each pair plays 12 half-moves and repeats with colors reversed. During the rematch the server also starts an Expert search and, with `--training`, a Stockfish scan. The timer starts at the sender just before `makeMove` and stops when the opponent receives a matching room, round, ply and revision. The test checks both positions against chess.js and verifies completed games and player results in MongoDB. Sign-in, rendering and internet transit are outside the measurement.
+Each pair plays 12 half-moves and repeats with colors reversed. During the rematch the server also starts an Expert search and, with `--training`, a Stockfish scan. The timer starts at the sender just before `makeMove` and stops when the opponent receives a matching room, round, ply and revision. The test checks both live positions against chess.js. Outside the timed interval it replays every saved PGN and checks the moves, final position, players, result and draw agreement against the corresponding round. Sign-in, rendering and internet transit are outside the measurement.
+
+Add `--paced` to stagger the room starts, vary the delay between moves from 75 to 225 ms and cycle through four openings. Each room then plays independently. Keep those samples separate from the synchronized results below.
 
 `databaseWrites` measures elapsed time for room driver calls including batching at the driver and storage layers. `cpuMs` covers the Node process running both clients and server. It excludes the separate MongoDB and Stockfish processes. `movesPerSecond` includes the scripted 150 ms pauses, so it describes this workload rather than maximum throughput. Compare paired runs on the same host and inspect mixed and base results separately.
 
