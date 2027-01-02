@@ -21,7 +21,7 @@ function newRound(id, round, timeControl, white, now, black = null) {
   requireRule(CONTROLS.has(timeControl), 'Unknown time control');
   const [base, increment] = CONTROLS.get(timeControl);
   return {
-    id, round, timeControl, increment, players: { w: player(white), b: black && player(black) },
+    id, round, roundNumber: 0, timeControl, increment, players: { w: player(white), b: black && player(black) },
     phase: black ? 'active' : 'waiting', turn: 'w', clock: { w: base, b: base },
     since: now, created: now, revision: 0, expires: black ? null : now + WAIT,
     offline: { w: null, b: null }, draw: null, votes: [], end: null,
@@ -77,7 +77,7 @@ function expire(room, now) {
     const winner = other(room.turn);
     const board = position(room);
     const bareKing = !board.board().flat().some(p => p?.color === winner && p.type !== 'k');
-    finish(room, bareKing ? 'draw' : win(winner), 'timeout', flag, board);
+    finish(room, bareKing || board.isInsufficientMaterial() ? 'draw' : win(winner), 'timeout', flag, board);
   } else {
     const loser = room.offline.w === gone ? 'w' : 'b';
     finish(room, room.offline.w === room.offline.b ? 'draw' : win(other(loser)), 'abandonment', gone);
@@ -91,6 +91,9 @@ function move(room, color, input, now, chess) {
     typeof input.to === 'string' && /^[a-h][1-8]$/.test(input.from) &&
     /^[a-h][1-8]$/.test(input.to) && (input.promotion === undefined || ['q','r','b','n'].includes(input.promotion)), 'Invalid move');
   let action;
+  if (input.promotion !== undefined) {
+    requireRule(chess.get(input.from)?.type === 'p' && /[18]$/.test(input.to), 'Invalid promotion');
+  }
   try {
     action = chess.move({ from: input.from, to: input.to, promotion: input.promotion });
   } catch { throw new RuleError('Invalid move'); }
@@ -147,7 +150,7 @@ function snapshot(room, now, full = true) {
   const info = p => p && ({ username: p.username, rating: p.rating });
   const times = clocks(room, now);
   return {
-    roomId: room.id, round: room.round, revision: room.revision, phase: room.phase,
+    roomId: room.id, round: room.round, roundNumber: room.roundNumber ?? 0, revision: room.revision, phase: room.phase,
     expiresIn: remaining(room.expires, now),
     white: info(room.players.w), black: info(room.players.b), timeControl: room.timeControl,
     turn: room.turn, whiteTimeMs: times.w, blackTimeMs: times.b, draw: room.draw,

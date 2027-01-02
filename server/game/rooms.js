@@ -1,33 +1,45 @@
 const { randomBytes } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
+const acquire = require('./owner');
 const Room = require('../models/Room');
 const { GRACE, RuleError, requireRule, newRound, colorOf, expire, play, position, snapshot, clocks } = require('./match');
 const storage = require('./storage');
 
 // Epoch milliseconds survive restarts. Within a process, wall-clock corrections
 // must not add or subtract time from an active player's clock.
-const timestamp = () => Math.trunc(performance.timeOrigin + performance.now());
+const serverTime = () => Math.trunc(performance.timeOrigin + performance.now());
 
 function validId(id) {
   return typeof id === 'string' && /^[a-f0-9]{8,16}$/.test(id);
 }
 
-function roomManager(io, transactions, available, relay) {
+function roomManager(io, transactions, available, relay, timestamp = serverTime) {
   const rooms = new Map();
   const busy = new Map();
   const tasks = new Map();
-  const counters = { rejoined: 0, settlementFailures: 0, checkpointFailures: 0 };
+  const counters = { rejoined: 0, settlementFailures: 0, checkpointFailures: 0, recovered: 0 };
   function metrics() {
     const phases = { waiting: 0, active: 0, settling: 0, finished: 0 };
     for (const { state } of rooms.values()) phases[state.phase]++;
     return { ...counters, phases, writing: tasks.size };
   }
   let stopping = false;
-  let timer;
+  let timer, owner;
+  const owned = () => !stopping && Boolean(owner?.current());
+  function requireSession(socket) {
+    requireRule(socket.connected && available() && Date.now() < socket.data.player.expires, 'Session unavailable');
+  }
 
   // Each round has a single writer. Independent games can persist concurrently.
   function queue(id, fn) {
     const previous = tasks.get(id) || Promise.resolve();
-    const work = previous.catch(() => {}).then(fn);
+    const work = previous.catch(() => {}).then(async ()=>{
+      if (!owned()) throw new RuleError('Room owner unavailable');
+      const entry = rooms.get(id);
+      if (entry?.cancelling) await cancelWaiting(entry);
+      else if (entry?.pending) await persist(entry,true);
+      return fn();
+    });
     tasks.set(id, work);
     const done = () => { if (tasks.get(id) === work) tasks.delete(id); };
     work.then(done, done);
@@ -52,10 +64,10 @@ function roomManager(io, transactions, available, relay) {
 
   function attach(state) {
     const entry = { state, peers: {}, tick: 0, board: position(state), call: null, retry: 0 };
-    rooms.set(state.id, entry);
     if (state.phase !== 'finished') {
       for (const p of Object.values(state.players)) if (p) reserve(p.id, state.id);
     }
+    rooms.set(state.id,entry);
     return entry;
   }
 
@@ -75,47 +87,71 @@ function roomManager(io, transactions, available, relay) {
 
   async function finalize(entry) {
     entry.retry = timestamp() + 2500;
-    const finished = await storage.settle(entry.state, transactions).catch(error => {
+    const finished = await storage.settle(entry.state, transactions, owner.generation).catch(error => {
       counters.settlementFailures++;
       throw error;
     });
+    if (!owner.current()) throw Error('Room owner changed');
     entry.state = finished;
     release(finished);
     send(entry);
     io.to(finished.id).emit('gameOver', { ...finished.end, pgn: finished.pgn, round: finished.round, roomId: finished.id });
   }
 
-  async function commit(entry, next, full = true) {
-    next.revision++;
+  // A stalled driver call can fail after MongoDB committed it. Keep the
+  // exact transition until we can verify it or retry the same guarded write.
+  async function persist(entry, retry = false) {
+    const { next, full, initial } = entry.pending;
+    const previous = initial ? null : entry.state;
+    let recovered = retry;
     try {
-      await storage.save(next);
+      await storage.save(next,previous,owner,transactions);
     } catch (err) {
       counters.checkpointFailures++;
-      entry.board = position(entry.state);
-      throw err;
+      entry.retry = timestamp() + 1000;
+      const saved = await storage.read(next.id,owner.generation);
+      if (!isDeepStrictEqual(saved,next)) throw err;
+      recovered = true;
+    }
+    if (!owner.current()) throw Error('Room owner changed');
+    entry.pending = null;
+    if (previous && previous.round !== next.round) {
+      entry.peers = { w:entry.peers.b, b:entry.peers.w };
+      entry.board = position(next);
+    }
+    if (recovered) {
+      counters.recovered++;
+      entry.board = position(next);
     }
     entry.state = next;
+    if (initial) return;
     if (next.phase === 'settling') {
       hangup(entry);
       send(entry);
       await finalize(entry);
-    } else send(entry, full);
+    } else {
+      send(entry,full || recovered);
+    }
   }
 
-  async function create(socket, { timeControl }) {
+  async function commit(entry, next, full = true) {
+    next.revision = next.round === entry.state.round ? entry.state.revision + 1 : 1;
+    entry.pending = { next, full };
+    await persist(entry);
+  }
+
+  function create(socket, { timeControl }) {
     const user = socket.data.player;
     let id;
-    do { id = randomBytes(8).toString('hex'); } while (rooms.has(id));
-    const state = newRound(id, storage.roundId(), timeControl, user, timestamp());
-    reserve(user.id, id);
-    try {
-      await storage.save(state);
-      attach(state);
+    do { id = randomBytes(8).toString('hex'); } while (rooms.has(id) || tasks.has(id));
+    return queue(id,async ()=>{
+      requireSession(socket);
+      const state = newRound(id, storage.roundId(), timeControl, user, timestamp());
+      const entry = attach(state);
+      entry.pending = { next:state, initial:true };
+      await persist(entry);
       return { roomId: id, timeControl };
-    } catch (err) {
-      release(state);
-      throw err;
-    }
+    });
   }
 
   function detach(entry, color, socket) {
@@ -126,26 +162,29 @@ function roomManager(io, transactions, available, relay) {
     socket.data.roomId = null;
   }
 
-  function leave(socket, explicit) {
-    const id = socket.data.roomId;
-    if (!id) return Promise.resolve();
+  async function cancelWaiting(entry) {
+    entry.cancelling = true;
+    entry.retry = timestamp() + 1000;
+    await storage.cancel(entry.state,owner);
+    rooms.delete(entry.state.id);
+    release(entry.state);
+  }
+
+  function leave(socket, explicit, id = socket.data.roomId) {
+    if (!validId(id) || stopping) return Promise.resolve();
     const now = timestamp();
     return queue(id, async () => {
       const entry = rooms.get(id);
-      if (!entry || stopping) return;
+      if (!entry) return;
       const { state } = entry;
       const color = colorOf(state, socket.data.player.id);
       if (!color || entry.peers[color] !== socket) return;
       detach(entry, color, socket);
       if (state.phase === 'waiting' && explicit) {
-        await Room.deleteOne({ _id: id });
-        rooms.delete(id);
-        release(state);
+        await cancelWaiting(entry);
       } else if (state.phase === 'active') {
         const next = structuredClone(state);
         if (!expire(next, now)) next.offline[color] = now + GRACE;
-        // Keep the deadline locally even when the disconnect coincides with a DB outage.
-        state.offline[color] = now + GRACE;
         await commit(entry, next);
       } else if (state.phase === 'finished' && state.votes.includes(color)) {
         const next = structuredClone(state);
@@ -155,59 +194,75 @@ function roomManager(io, transactions, available, relay) {
     });
   }
 
+  // Queue both halves of a room switch immediately. Waiting for a previous
+  // socket handler before enqueuing a join lets a later expiry overtake it.
   async function join(socket, id) {
+    const received = timestamp();
     requireRule(validId(id), 'Invalid room code');
-    if (socket.data.roomId && socket.data.roomId !== id) await leave(socket, true);
-    const user = socket.data.player;
-    return queue(id, async () => {
-      const entry = rooms.get(id);
-      const now = timestamp();
-      requireRule(entry && (!entry.state.expires || entry.state.expires > now), 'Room not found or expired');
-      let next = structuredClone(entry.state);
-      if (expire(next, now)) {
-        await commit(entry, next);
-        next = structuredClone(entry.state);
-      }
-      let color = colorOf(next, user.id);
-      if (!color) {
-        requireRule(next.phase === 'waiting' && !next.players.b, 'Room is full');
-        requireRule(entry.peers.w?.connected, 'The host has not entered yet. Try again shortly.');
-        reserve(user.id, id);
-        try {
-          const [white, black] = await Promise.all([storage.account(next.players.w.id), storage.account(user.id)]);
-          requireRule(entry.peers.w?.connected && socket.connected, 'Player disconnected');
-          next = newRound(id, next.round, next.timeControl, white, timestamp(), black);
-          color = 'b';
-          await commit(entry, next);
-        } catch (err) {
-          if (busy.get(user.id) === id) busy.delete(user.id);
-          throw err;
-        }
-      } else if (next.phase === 'active' && next.offline[color] !== null) {
-        next.offline[color] = null;
-        await commit(entry, next);
-        counters.rejoined++;
-      }
-      const old = entry.peers[color];
-      if (old && old !== socket) {
-        detach(entry, color, old);
-        old.emit('seatReplaced', { roomId: id });
-      }
-      socket.data.roomId = id;
-      entry.peers[color] = socket;
-      socket.join(id);
-      if (!socket.connected) {
-        leave(socket, false).catch(report);
-        return;
-      }
-      socket.emit('roomState', { ...snapshot(entry.state, timestamp()), color });
-      return { roomId: id };
-    });
+    requireRule(!socket.data.joining, 'A join is already in progress');
+    socket.data.joining = id;
+    const departing = socket.data.roomId && socket.data.roomId !== id
+      ? leave(socket,true).catch(error=>error) : null;
+    try {
+      return await queue(id,async ()=>{
+        const failure = await departing;
+        if (failure) throw failure;
+        requireSession(socket);
+        return enter(socket,id,received);
+      });
+    } finally {
+      socket.data.joining = null;
+    }
   }
 
-  async function rematch(entry, color) {
+  async function enter(socket, id, now) {
+    const user = socket.data.player;
+    const entry = rooms.get(id);
+    requireRule(entry && (!entry.state.expires || entry.state.expires > now), 'Room not found or expired');
+    let next = structuredClone(entry.state);
+    if (expire(next, now)) {
+      await commit(entry, next);
+      next = structuredClone(entry.state);
+    }
+    let color = colorOf(next, user.id);
+    if (!color) {
+      requireRule(next.phase === 'waiting' && !next.players.b, 'Room is full');
+      requireRule(entry.peers.w?.connected, 'The host has not entered yet. Try again shortly.');
+      reserve(user.id, id);
+      try {
+        const [white, black] = await Promise.all([storage.account(next.players.w.id), storage.account(user.id)]);
+        requireRule(entry.peers.w?.connected && socket.connected, 'Player disconnected');
+        next = newRound(id, next.round, next.timeControl, white, timestamp(), black);
+        color = 'b';
+        await commit(entry, next);
+      } catch (err) {
+        if (!entry.pending && busy.get(user.id) === id) busy.delete(user.id);
+        throw err;
+      }
+    } else if (next.phase === 'active' && next.offline[color] !== null) {
+      next.offline[color] = null;
+      await commit(entry, next);
+      counters.rejoined++;
+    }
+    const old = entry.peers[color];
+    if (old && old !== socket) {
+      detach(entry, color, old);
+      old.emit('seatReplaced', { roomId: id });
+    }
+    socket.data.roomId = id;
+    entry.peers[color] = socket;
+    socket.join(id);
+    if (!socket.connected) {
+      leave(socket, false).catch(report);
+      return;
+    }
+    socket.emit('roomState', { ...snapshot(entry.state, timestamp()), color });
+    return { roomId:id };
+  }
+
+  async function rematch(entry, color, now) {
     const next = structuredClone(entry.state);
-    requireRule(next.phase === 'finished' && next.expires > timestamp(), 'Rematch unavailable');
+    requireRule(next.phase === 'finished' && next.expires > now, 'Rematch unavailable');
     requireRule(entry.peers.w?.connected && entry.peers.b?.connected, 'Opponent is not connected');
     requireRule(!next.votes.includes(color), 'Already requested');
     next.votes.push(color);
@@ -217,14 +272,10 @@ function roomManager(io, transactions, available, relay) {
       ids.forEach(id => reserve(id, next.id));
       const [white, black] = await Promise.all(ids.map(storage.account));
       const start = newRound(next.id, storage.roundId(), next.timeControl, white, timestamp(), black);
-      start.revision = 1;
-      await storage.save(start);
-      entry.state = start;
-      entry.board = position(start);
-      entry.peers = { w: entry.peers.b, b: entry.peers.w };
-      send(entry);
+      start.roundNumber = (next.roundNumber ?? 0) + 1;
+      await commit(entry,start);
     } catch (err) {
-      release(next);
+      if (!entry.pending) release(next);
       throw err;
     }
   }
@@ -252,9 +303,10 @@ function roomManager(io, transactions, available, relay) {
   function action(socket, event, data) {
     const id = data.roomId;
     const now = timestamp();
-    requireRule(validId(id) && socket.data.roomId === id, 'Join this room first');
+    requireRule(validId(id) && (socket.data.roomId === id || socket.data.joining === id), 'Join this room first');
     return queue(id, async () => {
       const entry = rooms.get(id);
+      requireSession(socket);
       const state = entry?.state;
       const color = state && colorOf(state, socket.data.player.id);
       requireRule(color && entry.peers[color] === socket && socket.connected, 'Seat is unavailable');
@@ -275,11 +327,14 @@ function roomManager(io, transactions, available, relay) {
         });
         return;
       }
-      if (event === 'requestRematch') return rematch(entry, color);
-      if (data.revision !== state.revision) {
-        socket.emit('roomState', { ...snapshot(state, now), color });
+      // The two players can vote on the same finished frame simultaneously.
+      const pairedVote = event === 'requestRematch' && state.phase === 'finished' &&
+        state.votes.length === 1 && !state.votes.includes(color) && data.revision === state.revision - 1;
+      if (data.revision !== state.revision && !pairedVote) {
+        socket.emit('roomState', { ...snapshot(state, timestamp()), color });
         throw new RuleError('Position changed. Try again.');
       }
+      if (event === 'requestRematch') return rematch(entry, color, now);
       const next = structuredClone(state);
       play(next, color, event, data, now, entry.board);
       await commit(entry, next, event !== 'makeMove');
@@ -292,9 +347,13 @@ function roomManager(io, transactions, available, relay) {
 
   function tick() {
     const now = timestamp();
-    if (!available() || stopping) return;
+    if (!available() || !owned()) return;
     for (const [id, entry] of rooms) {
       if (tasks.has(id)) continue;
+      if (entry.pending || entry.cancelling) {
+        if (now >= entry.retry) queue(id,()=>{}).catch(report);
+        continue;
+      }
       const room = entry.state;
       if (room.expires && now >= room.expires) {
         io.to(id).emit('roomExpired', { roomId: id });
@@ -304,6 +363,16 @@ function roomManager(io, transactions, available, relay) {
       } else if (room.phase === 'settling' && now >= entry.retry) {
         queue(id, () => finalize(entry)).catch(report);
       } else if (room.phase === 'active') {
+        // A disconnect may have raced a failed write or lease renewal.
+        const absent = ['w','b'].filter(c=>room.offline[c] === null && !entry.peers[c]?.connected);
+        if (absent.length) {
+          queue(id,async ()=>{
+            const next = structuredClone(entry.state);
+            if (!expire(next,now)) for (const c of absent) next.offline[c] = now + GRACE;
+            await commit(entry,next);
+          }).catch(report);
+          continue;
+        }
         if (entry.call && !entry.call.accepted && now >= entry.call.until) hangup(entry);
         if (now >= Math.min(room.since + room.clock[room.turn], room.offline.w ?? Infinity, room.offline.b ?? Infinity)) {
           queue(id, async () => {
@@ -320,29 +389,40 @@ function roomManager(io, transactions, available, relay) {
     }
   }
 
-  async function start() {
-    for await (const record of Room.find({}).lean().cursor()) {
-      const state = record.state;
-      if (state.expires && state.expires <= timestamp()) continue;
-      const entry = attach(state);
-      if (state.phase === 'settling') await finalize(entry);
-      else if (state.phase === 'active') {
-        const next = structuredClone(state);
-        if (!expire(next, timestamp())) {
-          for (const color of ['w','b']) next.offline[color] ??= timestamp() + GRACE;
+  async function start(waitForExpiry = false) {
+    owner = await acquire(waitForExpiry);
+    try {
+      for await (const record of Room.find({generation:owner.generation}).lean().cursor()) {
+        const state = record.state;
+        const now = timestamp();
+        if (state.expires && state.expires <= now) continue;
+        const entry = attach(state);
+        if (state.phase === 'settling') await finalize(entry);
+        else if (state.phase === 'active') {
+          const next = structuredClone(state);
+          if (!expire(next,now)) {
+            for (const color of ['w','b']) next.offline[color] ??= now + GRACE;
+          }
+          await commit(entry,next);
+        } else if (state.phase === 'finished' && state.votes.length) {
+          await commit(entry,{ ...state, votes:[] });
         }
-        await commit(entry, next);
       }
+      if (!owned()) throw Error('Room owner expired while restoring games');
+      timer = setInterval(tick,100);
+    } catch (err) {
+      await close();
+      throw err;
     }
-    timer = setInterval(tick, 100);
   }
 
   async function close() {
     stopping = true;
     clearInterval(timer);
     await Promise.allSettled(tasks.values());
+    await owner?.close();
   }
-  return { start, create, join, action, leave, close, metrics };
+  return { start, create, join, action, leave, close, metrics, owned };
 }
 
 module.exports = roomManager;

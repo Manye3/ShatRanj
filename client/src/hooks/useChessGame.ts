@@ -11,6 +11,7 @@ type Player = { username: string; rating: number }
 type Scope = { roomId: string; round: string }
 type Tick = Scope & { revision: number; whiteTimeMs: number; blackTimeMs: number }
 type Frame = Tick & {
+  roundNumber: number
   color: Color; turn: Color; white: Player; black: Player | null
   phase: 'waiting' | 'active' | 'settling' | 'finished'
   fen: string; pgn?: string; ply: number; last: { from: string; to: string; san: string } | null
@@ -64,6 +65,7 @@ export function useChessGame(roomId: string) {
     const receive = (data: Frame) => {
       if (data.roomId !== roomId || disposed) return
       const prev = current.current
+      if (prev && data.roundNumber < prev.roundNumber) return
       if (matches(data) && data.revision < received) return
       const next = new Chess()
       try {
@@ -86,7 +88,7 @@ export function useChessGame(roomId: string) {
       if (!matches(data)) setMessages([])
       received = data.revision
       current.current = data
-      if (matches(data) && prev?.draw === prev?.color && prev?.draw && data.draw === null &&
+      if (prev?.round === data.round && prev.draw === prev.color && prev.draw && data.draw === null &&
           data.phase === 'active' && data.ply === prev.ply) toast.info('Draw offer closed.')
       setReceivedAt(performance.now())
       setFrame(data)

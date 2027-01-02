@@ -75,3 +75,45 @@ test('production settings, password bytes and throttle boundaries', () => {
   const take = bucket(1,100);
   assert.ok(take('a',1)); assert.ok(!take('a',100)); assert.ok(take('a',101));
 });
+
+test('timeout beats a simultaneous departure, equal departures draw, and increments cannot rescue an expired clock',()=>{
+  for (const [departure,result,reason] of [
+    [179999,'draw','abandonment'], [180000,'black_win','timeout'], [180001,'black_win','timeout'],
+  ]) {
+    const r = round();
+    r.offline = {w:departure,b:departure};
+    assert.ok(expire(r,190000));
+    assert.equal(r.end.result,result);
+    assert.equal(r.end.termination,reason);
+    assert.equal(r.end.finishedAt,Math.min(180000,departure));
+    assert.equal(expire(r,190001),false);
+  }
+});
+
+test('flagging against a bare king or globally insufficient material draws',()=>{
+  for (const [material,expected] of [['R7','draw'],['7b','draw'],['7r','black_win']]) {
+    const r = round();
+    const board = new Chess('4k3/8/8/8/8/8/'+material+'/4K3 w - - 0 1');
+    r.pgn = board.pgn();
+    assert.ok(expire(r,180000));
+    assert.equal(r.end.result,expected);
+    assert.equal(r.end.termination,'timeout');
+  }
+});
+
+test('promotion fields are mandatory only for promotion and invalid input leaves the position alone',()=>{
+  const r = round(), board = new Chess();
+  for (const promotion of ['q','K',null]) {
+    assert.throws(()=>play(r,'w','makeMove',{move:{...open.move,promotion}},10,board));
+    assert.equal(board.fen(),r.fen);
+    assert.equal(r.ply,0);
+  }
+  for (const san of 'a4 h5 a5 h4 a6 h3 axb7 hxg2'.split(' ')) {
+    const {from,to} = new Chess(r.fen).move(san);
+    play(r,r.turn,'makeMove',{move:{from,to}},20,board);
+  }
+  assert.throws(()=>play(r,'w','makeMove',{move:{from:'b7',to:'a8'}},30,board));
+  assert.equal(board.fen(),r.fen);
+  play(r,'w','makeMove',{move:{from:'b7',to:'a8',promotion:'r'}},30,board);
+  assert.equal(board.get('a8').type,'r');
+});

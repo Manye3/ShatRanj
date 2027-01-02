@@ -21,16 +21,17 @@ function setupSockets(io, rooms, sessions, available) {
     const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, player.expires - Date.now()));
     const consume = bucket(80, 5000);
     let pending = 0;
-    let serial = Promise.resolve();
 
     function on(name, handler) {
-      socket.on(name, (payload, ack) => {
+      socket.on(name, async (payload, ack) => {
         const reply = typeof ack === 'function' ? ack : result => {
           if (!result.ok) socket.emit('error', result);
         };
         if (pending >= 16 || !consume(player.id)) return reply({ ok: false, message: 'Slow down and try again' });
         pending++;
-        serial = serial.then(async () => {
+        // Dispatch synchronously into the room queue so later events and
+        // expiry ticks cannot overtake an already received move or join.
+        try {
           requireRule(socket.connected && available() && Date.now() < player.expires, 'Session unavailable');
           requireRule(payload && typeof payload === 'object' && !Array.isArray(payload), 'Invalid event');
           if (name === 'createRoom') requireRule(roomLimit(player.id), 'Too many rooms');
@@ -38,10 +39,10 @@ function setupSockets(io, rooms, sessions, available) {
           if (name === 'sendMessage') requireRule(chatLimit(player.id), 'Please slow down');
           const result = await handler(payload);
           reply({ ok: true, ...result });
-        }).catch(err => {
+        } catch (err) {
           if (!(err instanceof RuleError)) console.error('Socket operation failed:', name, err.name);
-          reply({ ok: false, message: err instanceof RuleError ? err.message : 'Could not save game state. Try again.', resume: err.resume });
-        }).finally(() => { pending--; });
+          reply({ ok: false, message: err instanceof RuleError ? err.message : 'Game update unconfirmed. Reconnect to refresh.', resume: err.resume });
+        } finally { pending--; }
       });
     }
 
@@ -51,7 +52,8 @@ function setupSockets(io, rooms, sessions, available) {
       return result;
     });
     on('joinRoom', data => rooms.join(socket, data.roomId));
-    on('leaveRoom', data => data.roomId === socket.data.roomId && rooms.leave(socket, true));
+    on('leaveRoom', data => (data.roomId === socket.data.roomId || data.roomId === socket.data.joining)
+      && rooms.leave(socket, true, data.roomId));
     for (const action of ['makeMove','resign','offerDraw','withdrawDraw','acceptDraw','declineDraw','requestRematch','signal','callRelay','sendMessage']) {
       on(action, data => rooms.action(socket, action, data));
     }

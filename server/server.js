@@ -27,7 +27,7 @@ async function start(config = settings(), provider = createProvider(process.env)
   let requests = 0, errors = 0;
   const training = app.locals.training = queue();
   let ready = false;
-  const available = () => ready && mongoose.connection.readyState === 1;
+  const available = () => ready && rooms.owned() && mongoose.connection.readyState === 1;
   if (config.proxy) app.set('trust proxy',config.proxy);
   const isTrustedTransport = req => !config.proxy ||
     (app.get('trust proxy fn')(req.socket.remoteAddress, 0) &&
@@ -98,14 +98,19 @@ async function start(config = settings(), provider = createProvider(process.env)
   });
   const rooms = roomManager(io, transactions, available, config.relay);
   setupSockets(io, rooms, app.locals.sessions, available);
-  if (config.mongo) {
-    await rooms.start();
-    ready = true;
+  try {
+    if (config.mongo) {
+      await rooms.start(config.production);
+      ready = true;
+    }
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(config.port, config.host, resolve);
+    });
+  } catch (err) {
+    await drain();
+    throw err;
   }
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(config.port, config.host, resolve);
-  });
 
   let closing;
   function close() {
@@ -114,10 +119,12 @@ async function start(config = settings(), provider = createProvider(process.env)
   }
   async function drain() {
     ready = false;
-    await Promise.all([rooms.close(), training.close()]);
-    await app.locals.engine.close();
-    await io.close();
-    await mongoose.disconnect();
+    try {
+      await Promise.all([rooms.close(), training.close(), app.locals.engine.close()]);
+    } finally {
+      await io.close();
+      await mongoose.disconnect();
+    }
   }
   return { server, close, revision };
 }

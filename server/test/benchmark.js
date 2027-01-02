@@ -7,6 +7,27 @@ const { fixture, config, password } = require('./harness');
 const database = require('./mongo');
 const makeSessions = require('../middleware/auth');
 const Game = require('../models/Game');
+const Room = require('../models/Room');
+
+// Observe real driver calls only in this disposable benchmark process.
+function measureWrites() {
+  const durations = [];
+  const originals = new Map();
+  for (const name of ['bulkWrite', 'replaceOne']) {
+    const original = Room.collection[name];
+    originals.set(name, original);
+    Room.collection[name] = async function (...args) {
+      const start = performance.now();
+      try { return await original.apply(this, args); }
+      finally { durations.push(performance.now() - start); }
+    };
+  }
+  return () => {
+    for (const [name, original] of originals) Room.collection[name] = original;
+    durations.sort((a,b)=>a-b);
+    return { calls: durations.length, p95Ms: percentile(durations, .95) };
+  };
+}
 const User = require('../models/User');
 
 const line = ['e4','e5','Nf3','Nc6','Bb5','a6','Ba4','Nf6','O-O','Be7','Re1','b5'];
@@ -15,6 +36,25 @@ async function act(s, name, data) {
   const ack = await s.sendAction(name,data);
   assert.ok(ack.ok,ack.message);
   return ack;
+}
+
+// An acknowledgement on one socket is not a delivery barrier on the other.
+// Wait for the state a player would actually see before pressing the next button.
+function waitForState(socket, matches) {
+  if (matches(socket.state)) return Promise.resolve();
+  return new Promise((resolve,reject)=>{
+    const timer = setTimeout(()=>{
+      socket.off('roomState',receive);
+      reject(Error('Timed out waiting for the next room state'));
+    },6500);
+    function receive(frame) {
+      if (!matches(frame)) return;
+      socket.off('roomState',receive);
+      clearTimeout(timer);
+      resolve();
+    }
+    socket.on('roomState',receive);
+  });
 }
 
 async function run() {
@@ -53,11 +93,14 @@ async function run() {
       await act(pair[1],'joinRoom',{roomId});
       pairs.push(pair);
     }
-    await delay(500);
+    await Promise.all(clients.map(s=>waitForState(s,f=>f?.phase==='active')));
     for (const mixed of [false,true]) {
       verifyConnections();
       const g = new Chess(), times = [], probes = [];
       const loop = monitorEventLoopDelay({resolution:10});
+      const writes = measureWrites();
+      const cpu = process.cpuUsage();
+      const begin = performance.now();
       loop.enable();
       let searching = false;
       const search = async () => {
@@ -86,7 +129,12 @@ async function run() {
           const p = pair[side], q = pair[1-side];
           const received = new Promise((resolve,reject) => {
             const timeout = setTimeout(() => reject(Error('Missing opponent frame')),6500);
-            q.once('roomState', frame => {
+            const expectedPly = p.state.ply + 1, revision = p.state.revision + 1;
+            const round = p.state.round, room = p.state.roomId;
+            q.on('roomState', function receivedFrame(frame) {
+              if (frame.round !== round || frame.roomId !== room ||
+                  frame.ply !== expectedPly || frame.revision !== revision) return;
+              q.off('roomState',receivedFrame);
               clearTimeout(timeout);
               times.push(performance.now()-start);
               resolve(frame);
@@ -99,6 +147,9 @@ async function run() {
         }));
         await delay(150);
       }
+      const elapsedMs = performance.now()-begin;
+      const usage = process.cpuUsage(cpu);
+      const databaseWrites = writes();
       await Promise.all([work,check]);
       loop.disable();
       verifyConnections();
@@ -109,6 +160,8 @@ async function run() {
         clients:count, rooms:pairs.length, mixed, scan, n:times.length, ms:[.5,.95,.99,1].map(p=>percentile(times,p)),
         ...(values.samples && { samplesMs:times.map(ms => Number(ms.toFixed(3))) }),
         loopP95Ms: Number((loop.percentile(95)/1e6).toFixed(2)),
+        databaseWrites, cpuMs: Math.round((usage.user+usage.system)/1000),
+        movesPerSecond: Number((times.length*1000/elapsedMs).toFixed(2)),
         rssMiB: Math.round(process.memoryUsage().rss/1048576),
         healthSamples:probes.length, healthP95: probes.length ? percentile(probes,.95) : null,
       }));
@@ -124,16 +177,19 @@ async function run() {
         console.log('Concurrent postgame analysis completed');
       }
       await Promise.all(pairs.map(async pair=>{
+        const round = pair[0].state.round;
         await act(pair[0],'offerDraw');
-        await delay(30);
+        await waitForState(pair[1],f=>f.round===round && f.draw==='w');
         await act(pair[1],'acceptDraw');
+        await Promise.all(pair.map(s=>waitForState(s,f=>f.round===round && f.phase==='finished')));
         if (!mixed) {
           await act(pair[0],'requestRematch');
+          await waitForState(pair[1],f=>f.round===round && f.rematch.includes('w'));
           await act(pair[1],'requestRematch');
+          await Promise.all(pair.map(s=>waitForState(s,f=>f.round!==round && f.phase==='active')));
           pair.reverse();
         }
       }));
-      await delay(250);
     }
     assert.equal(await Game.countDocuments(),count);
     assert.equal(await User.countDocuments({ gamesPlayed:2, draws:2 }),count);

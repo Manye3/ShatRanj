@@ -1,48 +1,52 @@
-// The room queue prevents a newer state of the same room being submitted
-// until this promise settles. A retry therefore replaces exactly the same
-// snapshot, even if the first write reached MongoDB before a network error.
-const durability = { w: 'majority', j: true };
+const durability = { w:'majority', j:true };
 
+function selector(state, generation) {
+  return {
+    _id:state.id, generation,
+    'state.round':state.round, 'state.revision':state.revision, 'state.phase':state.phase,
+  };
+}
+
+function document(state, generation) {
+  return { _id:state.id, generation, state, expiresAt:state.expires ? new Date(state.expires) : null };
+}
+
+// Updates can never insert. A missing match can also mean a previous attempt
+// committed without its reply. The room manager must read back before continuing.
 function checkpoints(collection) {
-  let pending = [];
-  function single(doc, session) {
-    return collection.replaceOne({ _id: doc._id }, doc, {
-      upsert: true, ...(session ? { session } : { writeConcern: durability }),
-    });
+  const pending = [];
+  async function single({filter,replacement}, session) {
+    const options = session ? {session} : {writeConcern:durability};
+    const result = await collection.replaceOne(filter,replacement,options);
+    if (result.matchedCount !== 1) throw Error('Checkpoint conflict');
   }
 
   async function flush() {
-    const batch = pending.splice(0, 64);
+    const batch = pending.splice(0,64);
     if (pending.length) setImmediate(flush);
     if (batch.length > 1) {
       try {
-        const operations = batch.map(({ doc }) => ({
-          replaceOne: { filter: { _id: doc._id }, replacement: doc, upsert: true },
-        }));
-        const result = await collection.bulkWrite(operations, { ordered: false, writeConcern: durability });
-        if (result.matchedCount + result.upsertedCount === batch.length) {
+        const operations = batch.map(({change})=>({replaceOne:change}));
+        const result = await collection.bulkWrite(operations,{ordered:false,writeConcern:durability});
+        if (result.matchedCount === batch.length) {
           for (const item of batch) item.resolve();
           return;
         }
       } catch {
-        // Partial or ambiguous batch result. Only acknowledge each room
-        // after its own idempotent replacement succeeds.
+        // Unknown batch outcome. Repeating a guarded change is safe.
       }
     }
-    for (const item of batch) {
-      Promise.resolve().then(() => single(item.doc)).then(item.resolve, item.reject);
-    }
+    for (const item of batch) single(item.change).then(item.resolve,item.reject);
   }
 
-  return function save(room, session) {
-    const doc = { _id: room.id, state: room, expiresAt: room.expires ? new Date(room.expires) : null };
-    if (session || room.phase !== 'active' || !room.ply) return single(doc, session);
-    // Collect concurrent turns in one event-loop iteration, without a timed wait.
-    return new Promise((resolve, reject) => {
+  return function replace(room, previous, generation, session) {
+    const change = { filter:selector(previous,generation), replacement:document(room,generation) };
+    if (session || room.phase !== 'active' || !room.ply) return single(change,session);
+    return new Promise((resolve,reject)=>{
       if (!pending.length) setImmediate(flush);
-      pending.push({ doc, resolve, reject });
+      pending.push({change,resolve,reject});
     });
   };
 }
 
-module.exports = checkpoints;
+module.exports = { checkpoints, selector, document, durability };
